@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>智能供应链平台</title>
+<style>
+:root{color-scheme:light;--canvas:#f3f4f2;--white:#fff;--ink:#1b2520;--sub:#526059;--line:#e2e7e3;--green:#235744;--soft:#e8efe9;--pad:clamp(13px,3.6vw,32px)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.55 Inter,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif}
+h1,h2,p,figure,dl,dd,ul{margin:0}a{color:inherit;text-decoration:none}button,input{font:inherit;color:inherit}button{cursor:pointer}img{display:block;width:100%;object-fit:cover}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.shell{width:min(1180px,calc(100% - var(--pad) * 2));margin-inline:auto}
+header{background:var(--white);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+.top{min-height:56px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.brand{grid-column:2;font-size:17px;font-weight:730;white-space:nowrap}
+.desktop-nav{display:none}.back{grid-area:1/1;width:44px;height:44px;display:grid;place-items:center;border:0;background:none;border-radius:8px}.back svg{width:21px;height:21px}
+#subnav{grid-area:1/2;font-size:16px;font-weight:680}
+main{padding-top:14px;padding-bottom:calc(81px + env(safe-area-inset-bottom))}
+body.detail main{padding-bottom:32px}
+.mobile-nav{position:fixed;z-index:2;bottom:0;inset-inline:0;background:var(--white);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding:3px var(--pad) calc(4px + env(safe-area-inset-bottom))}
+.nav-item{display:grid;min-height:49px;place-content:center;justify-items:center;gap:2px;color:var(--sub);font-size:12px}
+.nav-item svg{width:20px;height:20px}.nav-item[aria-current]{color:var(--green);font-weight:730}
+.mobile-nav .nav-item[aria-current] svg{box-sizing:content-box;padding:3px 10px;background:var(--soft);border-radius:10px}
+.searchbar{display:grid;grid-template-columns:36px minmax(0,1fr) 40px;align-items:center;min-height:46px;border:1px solid transparent;border-radius:10px;background:#e7eae7;margin-bottom:12px}
+.searchbar:focus-within{border-color:var(--green);background:var(--white)}
+.searchbar>svg{margin-left:12px;width:17px;color:var(--sub)}
+.searchbar input{width:100%;min-width:0;padding:0;border:0;outline:0;background:transparent;min-height:44px}
+.searchbar input::-webkit-search-cancel-button{appearance:none}
+.searchbar button{min-height:40px;border:0;background:none;display:grid;place-items:center}.searchbar button svg{width:17px}
+.catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.model{display:block;min-width:0;border-radius:12px;background:var(--white);overflow:hidden}
+.model-visual{display:block;aspect-ratio:1.23;background:#f7f7f5}
+.model img{width:100%;height:100%;object-fit:contain}
+.model-info{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px;padding:9px 10px 11px}
+.model-name{grid-column:1/-1;font-weight:730;font-size:clamp(14px,4.2vw,17px);line-height:1.25;overflow-wrap:anywhere}
+.series{font-size:12px;color:var(--sub);line-height:1.15;overflow-wrap:anywhere}
+.badge{justify-self:end;white-space:nowrap;font-size:11px;padding:2px 5px;border-radius:6px;background:#edf0ee;color:var(--sub)}
+.badge.available{background:var(--soft);color:var(--green)}
+.model-price{grid-column:1/-1;color:var(--green);font-size:18px;font-weight:740;line-height:1.24;font-variant-numeric:tabular-nums}
+.empty{grid-column:1/-1;padding:18px;border-radius:12px;background:var(--white);color:var(--sub);font-size:14px}
+.product-primary,.product-extra{background:var(--white);border-radius:12px;min-width:0}
+.product-copy{padding:17px 18px}.product-copy h1{font-size:clamp(25px,4vw,39px);line-height:1.25}
+.money{font-size:clamp(32px,5vw,46px);font-weight:760;line-height:1.22;color:var(--green);margin:6px 0 12px;font-variant-numeric:tabular-nums}
+.product-image{display:block;padding:0;border:0;background:var(--white);width:100%;border-radius:12px 12px 0 0;overflow:hidden;cursor:zoom-in}
+.product-image img{height:auto;max-height:260px;object-fit:contain}.product-stock{padding-top:12px;border-top:1px solid var(--line)}
+.product-stock h2,.product-extra h2{font-size:16px;margin-bottom:4px}
+.product-extra{display:grid;margin-top:13px}.product-extra section{padding:15px 18px}.product-extra section+section{border-top:1px solid var(--line)}
+.product-extra p{font-size:14px;color:var(--sub)}.data-row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:14px}.data-row dd{font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}.reference .data-row{font-size:13px;color:var(--sub)}
+.featured,.news-grid{display:grid;gap:11px}.news-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:11px}
+.story{background:var(--white);border-radius:11px;overflow:hidden;min-width:0;display:flex;flex-direction:column}
+.story h2{font-size:14px;line-height:1.42;padding:9px 10px 12px;overflow-wrap:anywhere}
+.story img{aspect-ratio:1.62}.featured .story h2{font-size:17px;padding:11px 13px 9px}.featured .story img{aspect-ratio:2.05;margin-top:auto}
+.story:focus-visible,.model:focus-visible{outline-offset:-3px}
+.reading{max-width:710px;margin:0 auto;background:var(--white);padding:22px 19px 35px;border-radius:12px}
+.reading h1{font-size:clamp(24px,4vw,34px);line-height:1.34;margin-bottom:16px}.reading p{line-height:1.85}.reading p+p{margin-top:14px}
+.reading .editorial-image{height:auto;margin-block:18px;border-radius:8px;aspect-ratio:16/10;object-fit:cover}
+.service-layout{display:grid;gap:11px}.service-group{background:var(--white);border-radius:12px;padding:15px 17px}.service-group h2{font-size:15px;color:var(--sub);margin-bottom:7px}.service-group ul{list-style:none;padding:0}.service-group li{display:flex;align-items:center;gap:10px;min-height:42px;padding-block:9px;font-weight:650}.service-group li+li{border-top:1px solid var(--line)}.service-group li svg{width:19px;height:19px;flex:none;color:var(--green)}
+.company-layout{display:grid;gap:13px}.intro,.metrics,.gallery{background:var(--white);border-radius:12px;padding:15px}.company-layout h2{font-size:18px;line-height:1.35;margin-bottom:8px}.intro p{font-size:14px;color:var(--sub)}
+.gallery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.gallery-grid figure:first-child{grid-column:1/-1}
+.gallery-grid img{aspect-ratio:1.78;border-radius:7px}.gallery-grid figcaption{font-size:13px;padding-top:4px}
+.metrics{display:grid;gap:16px}.chart-label{font-size:13px;color:var(--sub);margin-bottom:8px}.bar-row{display:grid;grid-template-columns:70px minmax(0,1fr) 36px;align-items:center;gap:7px;font-size:12px;margin-top:8px}.track{height:7px;background:var(--soft);border-radius:6px;overflow:hidden}.track i{display:block;width:var(--v);height:100%;background:#437965}.bar-row b{text-align:right}
+.columns{display:flex;align-items:end;gap:8px}.columns div{min-width:0;flex:1;text-align:center;font-size:12px}.columns i{display:block;width:65%;max-width:40px;height:var(--v);background:#437965;margin:3px auto;border-radius:4px 4px 0 0}
+dialog{width:min(850px,calc(100% - 24px));border:0;border-radius:12px;padding:12px;color:var(--ink)}dialog::backdrop{background:#18221cce}.dialog-bar{display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;gap:8px}.dialog-bar button{padding:5px 10px;min-height:40px;border:1px solid var(--line);border-radius:7px;background:var(--white)}dialog img{max-height:72vh;object-fit:contain}
+@media(hover:hover){.model:hover,.back:hover,.nav-item:hover{background:var(--soft)}.story:hover h2{text-decoration:underline;text-underline-offset:.2em}}
+@media(min-width:850px){
+ .top{min-height:66px}.brand{grid-area:1/1}.desktop-nav{grid-area:1/2;display:flex;gap:5px}.desktop-nav .nav-item{display:flex;align-items:center;padding:0 20px;border-radius:8px;font-size:14px;min-height:40px}.desktop-nav .nav-item[aria-current]{background:var(--soft)}
+ .mobile-nav{display:none}main{padding-top:24px;padding-bottom:48px}.searchbar{max-width:420px;margin-bottom:16px}
+ .catalog{grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+ .model-visual{aspect-ratio:1.62}
+ .model-info{gap:6px;padding:13px 15px}
+ .model-name{font-size:17px}
+ .model-price{font-size:20px}
+ .product-primary:has(.product-image){display:grid;grid-template-columns:1fr 1fr;gap:18px}.product-image{border-radius:12px 0 0 12px}.product-image img{max-height:380px}.product-copy{padding:24px}.product-extra{grid-template-columns:1fr 1fr}.product-extra section+section{border-top:0;border-left:1px solid var(--line)}
+ .featured,.service-layout{grid-template-columns:repeat(2,minmax(0,1fr))}.news-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.featured .story h2{font-size:20px}.story h2{font-size:16px}.article-view{--reading-width:min(710px,calc(100% - var(--pad) * 2));background:var(--white)}
+ .article-view .top,.article-view main{width:var(--reading-width)}
+ .article-view .back{margin-left:-11px}
+ .article-view .reading{max-width:none;padding:13px 0 45px;border-radius:0}
+ .article-view .editorial-image{border-radius:8px}
+ .company-layout{grid-template-columns:repeat(2,minmax(0,1fr))}.intro,.metrics{grid-column:1/-1}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.exhibits{grid-column:1;grid-row:3}.credentials{grid-column:2;grid-row:3}
+}
+</style>
+<body>
+<header><div class="shell top">
+  <strong class="brand" id="brand">智能供应链平台</strong>
+  <nav class="desktop-nav" id="desktop-nav" aria-label="主导航"></nav>
+  <button class="back" id="back" type="button" aria-label="返回" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+  <strong id="subnav" hidden></strong>
+</div></header>
+<main class="shell">
+<section id="market" aria-label="行情">
+  <form id="search" class="searchbar" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+    <input id="query" type="search" placeholder="搜索型号" aria-label="搜索型号或系列" autocomplete="off">
+    <button id="clear" type="button" aria-label="清除搜索" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </form>
+  <div class="catalog" id="catalog"></div>
+</section>
+<section id="product" aria-labelledby="product-name" hidden>
+  <div class="product-primary" id="product-main">
+    <div class="product-copy"><h1 id="product-name" tabindex="-1"></h1><p id="price" class="money"></p>
+      <section class="product-stock" aria-labelledby="stock-title"><h2 id="stock-title">库存</h2><dl id="stock"></dl></section>
+    </div>
+  </div>
+  <div class="product-extra"><section><h2>型号简介</h2><p id="model-intro"></p></section><section class="reference"><h2>全球参考价</h2><dl id="reference"></dl></section></div>
+</section>
+<section id="news" aria-label="资讯" hidden><div id="featured" class="featured"></div><div id="news-grid" class="news-grid"></div></section>
+<section id="article" aria-labelledby="article-title" hidden><article class="reading"><h1 id="article-title" tabindex="-1"></h1><div id="article-body"></div></article></section>
+<section id="services" aria-label="服务" hidden><div class="service-layout">
+  <section class="service-group"><h2>交易</h2><ul><li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M4 9h16m-12 5h4"/></svg>支付结算</li></ul></section>
+  <section class="service-group"><h2>订单相关</h2><ul><li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6h11v10h-11zm11 4h3l3 3v3h-6"/><circle cx="7" cy="17" r="2"/><circle cx="17.5" cy="17" r="2"/></svg>物流</li><li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v16l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6"/></svg>开发票</li><li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12l3-6h9l3 6v7h-15zm0 0h4l1.5 2h4l1.5-2h4"/></svg>售后</li></ul></section>
+  <section class="service-group"><h2>帮助</h2><ul><li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13v-2a7 7 0 0 1 14 0v2m0 3v1a3 3 0 0 1-3 3h-2"/><rect x="4" y="11" width="4" height="6" rx="1"/><rect x="16" y="11" width="4" height="6" rx="1"/></svg>客服</li></ul></section>
+</div></section>
+<section id="company" class="company-layout" aria-labelledby="company-title" hidden>
+  <section class="intro"><h2 id="company-title">企业简介</h2><p>面向算力设备采购与运维，提供 GPU 配置核对、仓储协同与设备交接服务。</p></section>
+  <section class="gallery exhibits"><h2>参展动态</h2><div class="gallery-grid">
+    <figure><img src="assets/exhibit.webp" width="832" height="466" alt="展台上的服务器机柜"><figcaption>设备展台</figcaption></figure>
+    <figure><img src="assets/rack.webp" width="832" height="466" alt="讲解人员指向机架设备"><figcaption>机架讲解</figcaption></figure>
+    <figure><img src="assets/handover.webp" width="832" height="466" alt="工作人员核对服务器部件"><figcaption>设备交接</figcaption></figure>
+  </div></section>
+  <section class="metrics" aria-label="业务概况">
+    <section><h2>业务结构</h2><p class="chart-label">2026 年 11 月 · 工单占比</p>
+      <div class="bar-row"><span>配置核对</span><span class="track" aria-hidden="true"><i style="--v:50%"></i></span><b>50%</b></div>
+      <div class="bar-row"><span>仓储协同</span><span class="track" aria-hidden="true"><i style="--v:30%"></i></span><b>30%</b></div>
+      <div class="bar-row"><span>交付支持</span><span class="track" aria-hidden="true"><i style="--v:20%"></i></span><b>20%</b></div>
+    </section>
+    <section><h2>月度交付</h2><p class="chart-label">2026 年 · 批次</p><div class="columns" id="deliveries"></div></section>
+  </section>
+  <section class="gallery credentials"><h2>荣誉资质</h2><div class="gallery-grid">
+    <figure><img src="assets/inspection.webp" width="832" height="466" alt="检验人员检查服务器部件"><figcaption>设备检验</figcaption></figure>
+    <figure><img src="assets/warehouse.webp" width="832" height="466" alt="仓库通道与货架上的设备箱"><figcaption>仓储管理</figcaption></figure>
+    <figure><img src="assets/cabling.webp" width="832" height="466" alt="工作人员整理机柜线缆"><figcaption>线缆实训</figcaption></figure>
+  </div></section>
+</section>
+</main>
+<nav class="mobile-nav" id="mobile-nav" aria-label="主导航"></nav>
+<dialog id="viewer" aria-labelledby="image-title"><div class="dialog-bar"><strong id="image-title"></strong><button id="close-image" type="button" autofocus>关闭</button></div><img id="full-image" alt=""></dialog>
+<script>
+const products = [
+  ['h100','H100 SXM','Hopper',168000,12,8,[23600,23900,24400,null],'用于数据中心 AI 训练与高性能计算的 SXM 加速模块。','h100'],
+  ['h200','H200 SXM','Hopper',218000,6,0,[null,29900,30200,null],'面向大模型训练与推理的 SXM 加速模块。'],
+  ['h100-pcie','H100 PCIe','Hopper',149800,7,null,[null,20100,null,null],'适用于数据中心服务器的 PCIe 加速卡。'],
+  ['gh200','GH200','Hopper',239000,null,3,[null,32900,null,null],'将 Grace CPU 与 Hopper GPU 集成在同一计算模块，面向 AI 和科学计算。'],
+  ['b200','B200 SXM','Blackwell',286000,null,4,[null,39900,null,null],'面向多 GPU 系统的 SXM 加速模块。'],
+  ['l40s','L40S','Ada Lovelace',62800,18,null,[null,8600,null,null],'用于数据中心推理、图形渲染与视频处理。'],
+  ['a100','A100 PCIe','Ampere',69800,0,null,[null,null,null,null],'面向训练、推理与科学计算的 PCIe 加速卡。'],
+  ['a100-sxm','A100 SXM','Ampere',74500,5,null,[null,10500,null,null],'用于多 GPU 计算系统的 SXM 加速模块。'],
+  ['rtx6000','RTX 6000 Ada','Ada Lovelace',48800,9,null,[null,6900,null,null],'面向专业工作站的显卡，适用于可视化与渲染。'],
+  ['l4','L4','Ada Lovelace',19800,22,null,[null,2800,null,null],'面向服务器推理和视频工作负载的 PCIe 加速卡。']
+].map(([id,name,series,price,domestic,overseas,references,intro,image]) =>
+  ({id,name,series,price,domestic,overseas,references,intro,image:image||'product-'+id,originalImage:!!image}));
+
+const stories = [
+  ['vera','NVIDIA 发布面向企业智能体的 Vera RTX PRO Server',
+    'NVIDIA 发布 Vera RTX PRO Server，目标场景是运行企业智能体及其调用的工具。公告同时介绍了配套治理软件，涉及任务的运行环境与工具权限。',
+    '例如，智能体在处理采购询价时，可以理解问题，再调用库存系统取数。评估此类服务器时，可分别衡量模型推理、工具调用与结果校验的耗时。'],
+  ['waymo','Waymo 选用 AMD 处理器扩展车载计算',
+    'Waymo 宣布选用 AMD 嵌入式计算技术，其中包括 x86 处理器核心，用于支持自动驾驶计算平台的扩展。',
+    '车载计算负责处理感知、路径规划和实时控制。它需要在车辆端应对不断变化的传感器输入，与数据中心里的模型训练分属不同环节。'],
+  ['dbox','Supermicro 与 VAST Data 推出 1U 全闪存 DBox',
+    'Supermicro 发布与 VAST Data 联合设计的 1U 全闪存 DBox，为采用 VAST AI OS 的算力集群与企业存储提供硬件。厂商披露的单机箱原始容量接近 3 PB。',
+    '机箱提供 32 个 E1.L 盘位，支持与独立控制节点组合部署。介质原始容量与部署后可用容量的口径不同，后者还取决于数据保护配置。'],
+  ['israel','NVIDIA 与合作伙伴公布以色列算力建设计划',
+    'NVIDIA 与合作伙伴发布以色列 AI 基础设施建设计划，涉及 Grace Blackwell 和 Vera Rubin 两代平台，拟支持训练与推理任务。',
+    '建设规划、设备交付与集群开放是三个不同阶段。公告披露了建设方向，实际可用容量仍取决于后续交付和运营。'],
+  ['ec2','Amazon EC2 C9a 开放预览，采用第六代 EPYC',
+    'AMD 公布，AWS 已开始向客户预览计算优化型 EC2 C9a 实例。新实例采用基于 Zen 6 架构的第六代 EPYC 服务器处理器。',
+    '实例面向数据分析、视频编码及部分 CPU 推理任务。处理器已推出，云实例仍处于预览阶段，可用容量以区域开放情况为准。'],
+  ['helios','微软在实验室验证 AMD Helios 机架级系统',
+    '微软在研究实验室启动首套 AMD Helios 系统。双方工程师正在用早期工作负载验证加速器、处理器、网络和软件组成的整机架系统。',
+    '项目面向 Azure 上的大规模 AI 推理。当前披露的是实验室验证进度，云上实例的供应仍需等待后续发布。'],
+  ['bis','美国发布先进半导体远程算力访问规则',
+    '美国商务部工业与安全局发布临时最终规则，把部分海外数据中心向特定企业提供远程算力的安排纳入出口管制范围。',
+    '适用判断涉及设备、目的地、用途和交易方，部分交易可能有例外。公告还要求相关主体核查客户的所有权及控制关系。'],
+  ['neysa','印度 Neysa 在 Tytan 平台部署 MI350X',
+    'AMD 披露，印度算力服务商 Neysa 已经在 Tytan 平台部署 Instinct MI350X，并提供专用裸金属资源。',
+    '部署开始运行后，服务需求方可按实例配置和可分配容量评估是否满足任务，不必以整个项目的规划规模估计可用量。'],
+  ['taalas','AMD 完成对推理芯片公司 Taalas 的收购',
+    'AMD 宣布完成对 Taalas 的收购，将专用 AI 推理芯片技术纳入其加速器与系统方案路线图。',
+    '本次更新确认了交易完成和技术整合方向，尚未公布整合后的产品出货时间。'],
+  ['rubin','Vera Rubin 首次参加 MLPerf 相关测试',
+    'NVIDIA 介绍 Vera Rubin 在 MLPerf 训练与推理相关测试中的初次亮相。不同任务测量目标训练质量、推理响应与吞吐等指标。',
+    '对采购团队而言，应先核对测试的模型、系统规模和计量单位，再与自己的工作负载比较。测试成绩取决于具体系统配置。'],
+  ['lux','橡树岭实验室 Lux 集群首次进入 TOP500',
+    'HPE 公布，面向橡树岭国家实验室的 Lux 计算集群首次进入 TOP500，位列第 14。该系统由 HPE 与 AMD 联合设计建造。',
+    '平台服务于科研训练和推理任务，支持多个研究团队使用同一套基础设施。排名衡量的是基准计算负载，不能换算为单个模型的生成速度。'],
+  ['mi400','AMD 更新 Instinct MI400 系列',
+    'AMD 介绍 MI430X 面向高性能计算和科学 AI，并披露使用 MI455X 的 Helios 机架推理测试。MI450X 则提供另一种显存配置选择。',
+    '这些信息分别涉及产品定位、整机实测和配置选择。比较设备时应按具体型号和系统规模核对，避免将某一机架的成绩套用至整个系列。'],
+  ['exports','前十个月集成电路和存储部件出口同比增长',
+    '海关总署发布的前十个月货物贸易统计显示，集成电路出口同比增长 101.9%，存储部件出口同比增长 132.5%。',
+    '两项变化均基于商品类别的同期统计。数据可以反映贸易结构的变化，未披露某款 GPU 的出货或库存。'],
+  ['tariff','中国调整对原产于美国的进口商品加征关税措施',
+    '国务院关税税则委员会发布公告，自 2026 年 11 月 10 日 13 时 01 分起，继续暂停实施 24% 的对美加征关税税率两个月，并保留 10% 的加征关税税率。',
+    '公告调整的是指定的加征措施。某笔货物的适用税负仍取决于商品归类、原产地及其他适用规则。']
+].map(([id,title,...paragraphs]) => ({id,title,paragraphs}));
+
+const editorialAlt = {
+  vera:'技术人员在服务器机柜旁查看电脑',
+  waymo:'装有车顶传感器的车辆经过路口',
+  dbox:'存储机箱内排列的闪存模块',
+  israel:'数据中心建筑和室外冷却装置',
+  ec2:'技术人员将带散热器的处理器托盘装进服务器',
+  helios:'技术人员检查液冷机架旁的光纤接线面板',
+  bis:'货运人员核对电子设备包装',
+  neysa:'技术人员将加速器托盘装入服务器机架',
+  taalas:'实验室探针接近处理器封装',
+  rubin:'测试台上的加速器和显示测试曲线的屏幕',
+  lux:'科学计算中心的机柜走廊',
+  mi400:'实验台上并排测试的三组加速模块',
+  exports:'工作人员检查待出口的芯片包装',
+  tariff:'卡车停在集装箱查验处'
+};
+
+const tabs = [
+  ['market','行情','M5 19V12m5 7V8m5 11V5m5 14V10'],
+  ['news','资讯','M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4'],
+  ['services','服务','M4 7h16v13H4zM9 7V4h6v3M4 12h16m-10 0v2h4v-2'],
+  ['company','企业','M5 20h14M7 20V7l10-3v16M10 10h1m3-1h1m-5 5h1m3-1h1']
+];
+const $ = id => document.getElementById(id);
+const element = (tag,text,className) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+const asset = name => 'assets/'+name+'.webp';
+const yuan = new Intl.NumberFormat('ja-JP',{style:'currency',currency:'CNY',currencyDisplay:'narrowSymbol',maximumFractionDigits:0});
+const usd = new Intl.NumberFormat('en-US');
+const pages = [...tabs.map(([id])=>id),'product','article'];
+let shown = '';
+let pendingDetail = '';
+let imageButton;
+let imageInvoker;
+
+for (const name of ['desktop-nav','mobile-nav']) {
+  for (const [id,label,path] of tabs) {
+    const link = element('a',null,'nav-item');
+    link.href='#'+id;
+    link.dataset.tab=id;
+    if (name==='mobile-nav') link.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
+    link.append(element('span',label));
+    $(name).append(link);
+  }
+}
+
+[4,7,6,9,8,12].forEach((value,index)=>{
+  const column=element('div');
+  const bar=element('i');
+  bar.style.setProperty('--v',value*5+'px');
+  bar.setAttribute('aria-hidden','true');
+  column.append(element('b',value),bar,element('span',(index+6)+'月'));
+  $('deliveries').append(column);
+});
+
+function rememberAndOpen(event) {
+  if (event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link=event.currentTarget;
+  history.replaceState({query:$('query').value,top:window.scrollY,focus:link.id},'');
+  pendingDetail=link.hash;
+}
+
+function renderCatalog() {
+  const query=$('query').value;
+  const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  $('clear').hidden=!query;
+  const matches=products.filter(p=>terms.every(term=>(p.name+' '+p.series).toLowerCase().includes(term)));
+  $('catalog').replaceChildren();
+  for (const product of matches) {
+    const link=element('a',null,'model');link.id='model-'+product.id;link.href='#product/'+product.id;
+    const visual=element('span',null,'model-visual');
+    const img=element('img');img.src=asset(product.image);img.alt='';img.width=48;img.height=33;
+    visual.append(img);
+    const quantities=[product.domestic,product.overseas];
+    const available=quantities.some(q=>q>0);
+    const badge=element('span',available?'有货':quantities.every(q=>q==null)?'暂无库存信息':'缺货',available?'badge available':'badge');
+    const info=element('div',null,'model-info');
+    info.append(element('strong',product.name,'model-name'),element('span',product.series,'series'),badge,element('span',yuan.format(product.price),'model-price'));
+    link.append(visual,info);
+    link.addEventListener('click',rememberAndOpen);
+    $('catalog').append(link);
+  }
+  if (!matches.length) {
+    const empty=element('p','未找到匹配的型号','empty');empty.role='status';$('catalog').append(empty);
+  }
+}
+
+for (const [index,story] of stories.entries()) {
+  const featured=index<2;
+  const card=element('a',null,'story');
+  card.id='story-'+story.id;card.href='#article/'+story.id;
+  const title=element('h2',story.title);
+  const img=element('img');img.src=asset(story.id);img.alt='';
+  img.decoding='async';
+  if(!featured)img.loading='lazy';
+  img.addEventListener('error',()=>img.remove(),{once:true});
+  if(featured)card.append(title,img);else card.append(img,title);
+  card.addEventListener('click',rememberAndOpen);
+  $(featured?'featured':'news-grid').append(card);
+}
+
+function renderRows(id,rows) {
+  $(id).replaceChildren();
+  for (const [label,value] of rows) {
+    const row=element('div',null,'data-row');
+    row.append(element('dt',label),element('dd',value));
+    $(id).append(row);
+  }
+}
+function showProduct(product) {
+  $('product-name').textContent=product.name;
+  $('price').textContent=yuan.format(product.price);
+  $('model-intro').textContent=product.series+'。'+product.intro;
+  const stock=qty=>qty==null?'暂无':qty+' 台';
+  renderRows('stock',[['国内仓',stock(product.domestic)],['海外仓',stock(product.overseas)]]);
+  const places=['中国大陆','北美','欧洲','亚太（不含中国大陆）'];
+  renderRows('reference',places.map((place,i)=>[place,product.references[i]==null?'暂无':usd.format(product.references[i])+' USD']));
+  imageButton?.remove();
+  if (!product.image) return;
+  imageButton=element('button',null,'product-image');imageButton.type='button';
+  imageButton.setAttribute('aria-label','放大 '+product.name+' 图片');imageButton.setAttribute('aria-haspopup','dialog');
+  const img=element('img');img.src=asset(product.image);img.alt=product.name;img.width=product.originalImage?1200:414;img.height=product.originalImage?800:414;
+  imageButton.append(img);$('product-main').prepend(imageButton);
+  imageButton.addEventListener('click',()=>{
+    $('image-title').textContent=product.name;$('full-image').src=img.src;$('full-image').alt=product.name;
+    imageInvoker=imageButton;
+    $('viewer').showModal();
+  });
+}
+$('close-image').addEventListener('click',()=>$('viewer').close());
+$('viewer').addEventListener('close',()=>{
+  if (!$('product').hidden && imageInvoker?.isConnected) imageInvoker.focus({preventScroll:true});
+  imageInvoker=null;
+});
+function route() {
+  if ($('viewer').open)$('viewer').close();
+  const [section,id]=location.hash.slice(1).split('/');
+  const product=section==='product'&&products.find(item=>item.id===id);
+  const story=section==='article'&&stories.find(item=>item.id===id);
+  const page=product?'product':story?'article':tabs.some(([key])=>key===section)?section:'market';
+  const detail=!!(product||story);
+  for (const key of pages)$(key).hidden=key!==page;
+  document.body.classList.toggle('detail',detail);
+  for (const key of ['brand','desktop-nav','mobile-nav'])$(key).hidden=detail;
+  document.body.classList.toggle('article-view',!!story);
+  $('back').hidden=!detail;
+  $('subnav').hidden=!product;
+  $('subnav').textContent=product?'型号详情':'';
+  $('back').setAttribute('aria-label',product?'返回行情':'返回资讯');
+  document.querySelectorAll('[data-tab]').forEach(link=>{
+    if (link.dataset.tab===page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+  });
+  if (pendingDetail && pendingDetail===location.hash) history.replaceState({fromList:true},'');
+  pendingDetail='';
+  const state=history.state;
+  if (page==='market') {$('query').value=state?.query||'';renderCatalog();}
+  if (product)showProduct(product);
+  if (story) {
+    $('article-title').textContent=story.title;
+    const paragraphs=story.paragraphs.map(p=>element('p',p));
+    const photo=element('img',null,'editorial-image');
+    photo.src=asset('body-'+story.id);photo.alt=editorialAlt[story.id];photo.width=360;photo.height=225;
+    photo.addEventListener('error',()=>photo.remove(),{once:true});
+    $('article-body').replaceChildren(paragraphs[0],photo,...paragraphs.slice(1));
+  }
+  window.scrollTo(0,state?.top||0);
+  if (shown) {
+    const target=state?.focus ? $(state.focus) : detail?$(product?'product-name':'article-title'):null;
+    target?.focus({preventScroll:true});
+  }
+  shown=page;
+}
+$('search').addEventListener('submit',event=>event.preventDefault());
+$('query').addEventListener('input',()=>{
+  history.replaceState({query:$('query').value},'');
+  renderCatalog();
+});
+$('clear').addEventListener('click',()=>{
+  $('query').value='';history.replaceState({query:''},'');renderCatalog();$('query').focus();
+});
+$('back').addEventListener('click',()=>{
+  if(history.state?.fromList)history.back();
+  else location.replace(shown==='product'?'#market':'#news');
+});
+history.scrollRestoration='manual';
+window.addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>
