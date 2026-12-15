@@ -201,28 +201,37 @@ function renderTimeline(type) {
   if (!events.length) $('timeline').textContent = '暂无参展动态';
 }
 
+function strengthCard(item) {
+  const card = document.createElement('article');
+  card.className = 'strength';
+  const title = document.createElement('h3');
+  title.textContent = item.title;
+  if (item.icon) title.insertAdjacentHTML('afterbegin',icon(item.icon));
+  const body = document.createElement('div');
+  body.className = 'company-copy';
+  body.append(renderMarkdown(item.markdown));
+  const cover = body.querySelector('img');
+  if (cover) {
+    const parent = cover.parentElement;
+    card.append(cover);
+    if (parent.matches('p') && !parent.childElementCount && !parent.textContent.trim()) parent.remove();
+  }
+  card.append(title,body);
+  return card;
+}
+
 function renderCompany() {
   for (const key of ['intro','overview']) {
     $(key).replaceChildren(renderMarkdown(company[key].markdown));
   }
+  $('strengths').replaceChildren(...company.strengths.items.map(strengthCard));
   $('credential-count').textContent = '共 '+company.credentials.items.length+' 项';
-  for (const key of ['credentials','strengths']) {
-    $(key).replaceChildren(...company[key].items.map(item=>{
-      const button = companyButton(item,key==='credentials'?'credential':'strength');
-      button.insertAdjacentHTML('afterbegin',icon(item.icon || 'award'));
-      if (key==='strengths') {
-        const summary = document.createElement('span');
-        summary.className = 'summary';
-        const paragraphs = renderMarkdown(item.markdown).querySelectorAll('p');
-        summary.textContent = [...paragraphs].find(p=>p.textContent.trim())?.textContent || '';
-        button.append(summary);
-        button.insertAdjacentHTML('beforeend','<span class="read-more">查看详情'+icon('right')+'</span>');
-      } else {
-        button.insertAdjacentHTML('beforeend',icon('right'));
-      }
-      return button;
-    }));
-  }
+  $('credentials').replaceChildren(...company.credentials.items.map(item=>{
+    const button = companyButton(item,'credential');
+    button.insertAdjacentHTML('afterbegin',icon(item.icon || 'award'));
+    button.insertAdjacentHTML('beforeend',icon('right'));
+    return button;
+  }));
   $('exhibition-types').onclick = e=>{
     const choice = e.target.closest('button');
     if (choice) renderTimeline(choice.dataset.value);

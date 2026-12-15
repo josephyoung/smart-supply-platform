@@ -195,12 +195,15 @@ body:has(#market:not([hidden])) header {background:none}
 #timeline li:last-child .event {padding-bottom:0}
 .event time {color:var(--accent);font-size:13px}
 .event svg {grid-column:2;grid-row:1/4;color:var(--sub);width:16px}
-.strength {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;padding:16px;text-align:left;background:#f5f9f8;border-radius:12px}
-.strength>svg {color:var(--accent)}
-.strength>span {grid-column:1/-1;color:var(--sub);font-size:14px;line-height:1.7}
-.strength .summary {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.strength .read-more {display:flex;align-items:center;gap:2px;color:var(--accent);font-size:13px}
-.read-more svg {width:14px;height:14px}
+#strengths {gap:16px}
+.strength {min-width:0;background:#f5f9f8;border-radius:12px;overflow-wrap:anywhere}
+.strength>img {aspect-ratio:16/9;border-radius:12px 12px 0 0;outline:1px solid #0000001a;outline-offset:-1px}
+.strength>h3 {display:flex;align-items:center;gap:8px;font-size:16px;margin:0;padding:16px 16px 0}
+.strength>h3 svg {color:var(--accent)}
+.strength .company-copy {padding:8px 16px 16px;line-height:1.7}
+.strength .company-copy :is(h1,h2,h3,h4,h5,h6) {margin-top:12px;font-size:14px}
+.strength .company-copy :last-child {margin-bottom:0}
+.strength .company-copy li::marker {color:var(--accent)}
 .company-detail .sheet-bar {position:sticky;top:-12px;background:white;padding-block:6px;margin-top:-6px}
 .company-detail .event-meta {margin-bottom:12px}
 .profile {display:flex;align-items:center;gap:16px;padding:26px 20px;border-radius:var(--radius)}
@@ -266,8 +269,6 @@ fieldset input:checked+span {color:var(--accent);background:var(--soft);box-shad
   #overview {display:grid;grid-template-columns:1fr 1fr;gap:12px 32px}
   #overview p {margin:0}
   #overview>:not(p) {grid-column:1/-1}
-  #strengths {grid-template-columns:repeat(3,minmax(0,1fr))}
-  .strength {grid-template-rows:auto 1fr auto;align-items:start}
   .company-detail {max-width:600px}
   .panel:not(.primary),.company-layout>section {padding:26px}
   #stories:not([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -318,8 +319,7 @@ fieldset input:checked+span {color:var(--accent);background:var(--soft);box-shad
   .credential {gap:14px;padding-block:28px;font-size:15px}
   .credential svg:first-child {width:34px;height:34px}
   #credentials {gap:14px}
-  #strengths {gap:18px}
-  .strength {padding:20px}
+  #strengths {grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
   #categories {margin:18px 0}
   #stories {gap:18px}
   .story h2 {font-size:17px}
@@ -337,7 +337,7 @@ fieldset input:checked+span {color:var(--accent);background:var(--soft);box-shad
 @media(hover:hover) {
   #nav a:hover,.story:hover h2,#filters:hover,.choices button[aria-pressed=false]:hover {color:var(--accent)}
   .model a:hover {background-color:color-mix(in srgb,var(--soft) 45%,transparent)}
-  .company-layout :is(.credential,.event,.strength):hover {color:var(--accent);background:var(--soft)}
+  .company-layout :is(.credential,.event):hover {color:var(--accent);background:var(--soft)}
   .icon-button:hover {background-color:var(--soft)}
 }
 @media(prefers-reduced-motion:reduce) {
