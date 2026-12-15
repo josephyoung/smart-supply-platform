@@ -17,6 +17,10 @@ const paths = {
   service:'M4 5v6h6M4 11a8.5 8.5 0 1 1 2 7',
   left:'m15 5-7 7 7 7', up:'m5 12 7-7 7 7m-7-7v15',
   close:'m6 6 12 12M6 18 18 6',
+  right:'m9 5 7 7-7 7',
+  award:'M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM9 12 6 21l6-3 6 3-3-9',
+  shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 11l3 3 5-5',
+  trophy:'M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3q0 7 5 7M17 5h4q0 7-5 7M12 14v6m-5 1h10',
   zoom:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5M7 10.5h7M10.5 7v7',
 };
 function icon(name) {
@@ -30,8 +34,6 @@ const tabs = [
 ];
 $('nav').innerHTML = tabs.map(([key,label,symbol]) =>
   `<a href="#${key}" data-tab="${key}">${icon(symbol)}${label}</a>`).join('');
-$('deliveries').innerHTML = [4,7,6,9,8,12].map((v,i) =>
-  `<div><b>${v}</b><i style="--v:${v*5}px"></i><span>${i+6}月</span></div>`).join('');
 const services = [['wallet','支付结算'],['bill','开发票'],['truck','物流'],['support','客服'],['service','售后']];
 $('shortcuts').innerHTML = services.map(([key,label]) =>
   `<button data-service="${key}"><span>${icon(key)}</span>${label}</button>`).join('');
@@ -159,11 +161,82 @@ function articleView(s) {
   $('article').innerHTML = `<h1 tabindex="-1">${s.title}</h1>${byline(s.id)}
     <p>${s.paragraphs[0]}</p>${storyPhoto(s.id,true)}<p>${s.paragraphs[1]}</p>`;
 }
-function openSheet(title,html,mode='') {
+function companyButton(item, className) {
+  const button = document.createElement('button');
+  button.className = className;
+  const title = document.createElement('strong');
+  title.textContent = item.title;
+  button.append(title);
+  button.onclick = () => {
+    const body = document.createElement('div');
+    body.className = 'company-copy';
+    if (item.date) {
+      const meta = document.createElement('p');
+      meta.className = 'event-meta';
+      meta.textContent = eventDescription(item);
+      body.append(meta);
+    }
+    body.append(renderMarkdown(item.markdown));
+    openSheet(item.title,body,'company-detail');
+  };
+  return button;
+}
+
+function renderTimeline(type) {
+  choices('exhibition-types',['全部',...exhibitionTypes],type);
+  const events = company.exhibitions.items.filter(item=>type==='全部' || item.type===type);
+  $('timeline').replaceChildren(...events.map(item=>{
+    const row = document.createElement('li');
+    const button = companyButton(item,'event');
+    const date = document.createElement('time');
+    date.dateTime = date.textContent = item.date;
+    const place = document.createElement('span');
+    place.textContent = item.place;
+    button.prepend(date);
+    button.append(place);
+    button.insertAdjacentHTML('beforeend',icon('right'));
+    row.append(button);
+    return row;
+  }));
+  if (!events.length) $('timeline').textContent = '暂无参展动态';
+}
+
+function renderCompany() {
+  for (const key of ['intro','overview']) {
+    $(key).replaceChildren(renderMarkdown(company[key].markdown));
+  }
+  $('credential-count').textContent = '共 '+company.credentials.items.length+' 项';
+  for (const key of ['credentials','strengths']) {
+    $(key).replaceChildren(...company[key].items.map(item=>{
+      const button = companyButton(item,key==='credentials'?'credential':'strength');
+      button.insertAdjacentHTML('afterbegin',icon(item.icon || 'award'));
+      if (key==='strengths') {
+        const summary = document.createElement('span');
+        summary.className = 'summary';
+        const paragraphs = renderMarkdown(item.markdown).querySelectorAll('p');
+        summary.textContent = [...paragraphs].find(p=>p.textContent.trim())?.textContent || '';
+        button.append(summary);
+        button.insertAdjacentHTML('beforeend','<span class="read-more">查看详情'+icon('right')+'</span>');
+      } else {
+        button.insertAdjacentHTML('beforeend',icon('right'));
+      }
+      return button;
+    }));
+  }
+  $('exhibition-types').onclick = e=>{
+    const choice = e.target.closest('button');
+    if (choice) renderTimeline(choice.dataset.value);
+  };
+  renderTimeline('全部');
+}
+
+function openSheet(title,content,mode='') {
   $('sheet-title').textContent = title;
-  $('sheet-body').innerHTML = html;
+  if (typeof content==='string') $('sheet-body').innerHTML = content;
+  else $('sheet-body').replaceChildren(content);
   $('sheet').className = mode;
   $('sheet').showModal();
+  $('sheet').scrollTop = 0;
 }
 $('close').onclick = ()=>$('sheet').close();
 $('sheet').onclick = e=>{
@@ -230,6 +303,7 @@ function renderPage() {
   });
   for (const section of $('main').children) section.hidden = section.id!==page;
   if (page==='market') renderCatalog();
+  if (page==='company' && !$('intro').hasChildNodes()) renderCompany();
   if (page==='product') productView(products.find(p=>p.id===detailId));
   if (page==='news') newsView();
   if (page==='article') articleView(stories.find(s=>s.id===detailId));
