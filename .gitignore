@@ -9,3 +9,6 @@ __pycache__/
 var/
 .runtime/
 node_modules/
+
+# Office / WPS 临时锁文件
+~$*

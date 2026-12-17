@@ -6,6 +6,8 @@
   <title>智能供应链平台</title>
   <link rel="stylesheet" href="style.css">
   <script src="data.js" defer></script>
+  <script src="markdown.js" defer></script>
+  <script src="company.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -59,27 +61,29 @@
       <div id="shortcuts"></div>
     </section>
   </section>
-<section id="company" class="company-layout" aria-labelledby="company-title" hidden>
-  <section class="intro"><h2 id="company-title">企业简介</h2><p>面向算力设备采购与运维，提供 GPU 配置核对、仓储协同与设备交接服务。</p></section>
-  <section class="gallery exhibits"><h2>参展动态</h2><div class="gallery-grid">
-    <figure><img src="assets/exhibit.webp" width="832" height="466" alt="展台上的服务器机柜"><figcaption>设备展台</figcaption></figure>
-    <figure><img src="assets/rack.webp" width="832" height="466" alt="讲解人员指向机架设备"><figcaption>机架讲解</figcaption></figure>
-    <figure><img src="assets/handover.webp" width="832" height="466" alt="工作人员核对服务器部件"><figcaption>设备交接</figcaption></figure>
-  </div></section>
-  <section class="metrics" aria-label="业务概况">
-    <section><h2>业务结构</h2><p class="chart-label">2026 年 11 月 · 工单占比</p>
-      <div class="bar-row"><span>配置核对</span><span class="track" aria-hidden="true"><i style="--v:50%"></i></span><b>50%</b></div>
-      <div class="bar-row"><span>仓储协同</span><span class="track" aria-hidden="true"><i style="--v:30%"></i></span><b>30%</b></div>
-      <div class="bar-row"><span>交付支持</span><span class="track" aria-hidden="true"><i style="--v:20%"></i></span><b>20%</b></div>
+  <section id="company" class="company-layout" aria-label="企业看板" hidden>
+    <section class="intro">
+      <h2>企业简介</h2>
+      <div class="company-copy" id="intro"></div>
     </section>
-    <section><h2>月度交付</h2><p class="chart-label">2026 年 · 批次</p><div class="columns" id="deliveries"></div></section>
+    <section class="strengths">
+      <h2>企业优势</h2>
+      <div id="strengths"></div>
+    </section>
+    <section class="credential-wall">
+      <div class="company-heading"><h2>荣誉资质</h2><span id="credential-count"></span></div>
+      <div id="credentials"></div>
+    </section>
+    <section>
+      <h2>参展动态</h2>
+      <div class="choices" id="exhibition-types" aria-label="按活动类型筛选"></div>
+      <ol id="timeline"></ol>
+    </section>
+    <section class="overview">
+      <h2>业务概况</h2>
+      <div class="company-copy" id="overview"></div>
+    </section>
   </section>
-  <section class="gallery credentials"><h2>荣誉资质</h2><div class="gallery-grid">
-    <figure><img src="assets/inspection.webp" width="832" height="466" alt="检验人员检查服务器部件"><figcaption>设备检验</figcaption></figure>
-    <figure><img src="assets/warehouse.webp" width="832" height="466" alt="仓库通道与货架上的设备箱"><figcaption>仓储管理</figcaption></figure>
-    <figure><img src="assets/cabling.webp" width="832" height="466" alt="工作人员整理机柜线缆"><figcaption>线缆实训</figcaption></figure>
-  </div></section>
-</section>
 </main>
 <button class="icon-button" id="to-top" aria-label="返回顶部" data-icon="up" hidden></button>
 <dialog id="sheet" aria-labelledby="sheet-title">

@@ -164,19 +164,48 @@ body:has(#market:not([hidden])) header {background:none}
 #article .byline {font-size:13px;margin:16px 0 22px}
 #article p {font-size:16px;line-height:1.9;color:var(--ink)}
 #article img {border-radius:10px;margin:18px 0;aspect-ratio:1.6}
-.company-layout h2 {margin-bottom:12px}
-.intro,.profile {background:linear-gradient(110deg,white,var(--soft))!important}
-.gallery-grid {display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.gallery-grid figure:first-child {grid-column:1/-1}
-.gallery-grid img {height:auto;aspect-ratio:1.78;border-radius:9px}
-.gallery-grid figcaption,.chart-label {font-size:13px;color:var(--sub);margin-top:5px}
-.metrics {display:grid;gap:24px}
-.bar-row {display:grid;grid-template-columns:70px 1fr 34px;align-items:center;gap:8px;font-size:13px;margin-top:10px}
-.track {height:8px;background:var(--soft);border-radius:5px}
-.track i,.columns i {display:block;width:var(--v);background:var(--solid);height:100%;border-radius:5px}
-.columns {display:flex;align-items:end;margin-top:10px}
-.columns div {flex:1;text-align:center;font-size:12px}
-.columns i {width:55%;height:var(--v);margin:4px auto;border-radius:4px 4px 0 0}
+.company-layout h2 {margin-bottom:14px}
+.company-layout button,.company-detail h2 {overflow-wrap:anywhere}
+.company-layout .intro,.profile {background:linear-gradient(110deg,white,var(--soft))}
+.company-copy {line-height:1.8;overflow-wrap:anywhere;font-size:14px}
+.company-copy :is(h1,h2,h3,h4,h5,h6) {font-size:16px;margin:16px 0 5px}
+.company-copy p+p {margin-top:10px}
+.company-copy strong {color:var(--ink)}
+.company-copy :is(ul,ol) {padding-left:1.4em;color:var(--sub);margin:8px 0}
+.company-copy img {border-radius:10px;margin-top:12px;outline:1px solid #0000001a;outline-offset:-1px}
+.company-copy a {color:var(--accent);text-decoration:underline}
+.company-copy .scroll {overflow:auto}
+.company-copy table {border-collapse:collapse;width:100%}
+.company-copy :is(th,td) {border:1px solid var(--line);padding:6px;text-align:left}
+.company-heading {display:flex;justify-content:space-between;align-items:baseline}
+.company-heading span,.event span,.event-meta {color:var(--sub);font-size:13px}
+#credentials,#strengths {display:grid;gap:10px}
+#credentials {grid-template-columns:repeat(3,minmax(0,1fr))}
+.credential {position:relative;flex-direction:column;gap:9px;padding:16px 2px 12px;border-radius:12px;background:linear-gradient(145deg,#eefaf6,#f4f7f8);font-size:13px}
+.credential svg:first-child {width:26px;height:26px;color:var(--accent);stroke-width:1.6}
+.credential svg:last-child {position:absolute;right:5px;top:7px;width:13px;height:13px;color:#71918a}
+#exhibition-types {margin:-5px 0 10px;gap:4px}
+#exhibition-types button {font-size:13px;padding-inline:clamp(6px,2.2vw,14px)}
+#exhibition-types button:not([aria-pressed=true])::before {background:var(--paper)}
+#timeline {margin:0;padding:0;list-style:none}
+#timeline li {position:relative;padding-left:22px}
+#timeline li:not(:last-child)::before {content:"";position:absolute;left:5px;top:15px;height:100%;width:2px;background:#d3eee6}
+#timeline li::after {content:"";position:absolute;left:2px;top:11px;width:8px;height:8px;background:var(--solid);box-shadow:0 0 0 3px var(--soft);border-radius:50%}
+.event {display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;text-align:left;gap:2px 8px;padding:5px 0 12px}
+#timeline li:last-child .event {padding-bottom:0}
+.event time {color:var(--accent);font-size:13px}
+.event svg {grid-column:2;grid-row:1/4;color:var(--sub);width:16px}
+#strengths {gap:16px}
+.strength {min-width:0;background:#f5f9f8;border-radius:12px;overflow-wrap:anywhere}
+.strength>img {aspect-ratio:16/9;border-radius:12px 12px 0 0;outline:1px solid #0000001a;outline-offset:-1px}
+.strength>h3 {display:flex;align-items:center;gap:8px;font-size:16px;margin:0;padding:16px 16px 0}
+.strength>h3 svg {color:var(--accent)}
+.strength .company-copy {padding:8px 16px 16px;line-height:1.7}
+.strength .company-copy :is(h1,h2,h3,h4,h5,h6) {margin-top:12px;font-size:14px}
+.strength .company-copy :last-child {margin-bottom:0}
+.strength .company-copy li::marker {color:var(--accent)}
+.company-detail .sheet-bar {position:sticky;top:-12px;background:white;padding-block:6px;margin-top:-6px}
+.company-detail .event-meta {margin-bottom:12px}
 .profile {display:flex;align-items:center;gap:16px;padding:26px 20px;border-radius:var(--radius)}
 .avatar {display:grid;place-items:center;background:var(--solid);color:white;border-radius:50%;width:60px;height:60px}
 .avatar svg {width:31px;height:31px}
@@ -234,12 +263,13 @@ fieldset input:checked+span {color:var(--accent);background:var(--soft);box-shad
   #hero::before {background-size:auto 166px;inset:-24px -24px -12px 0;background-position:right -50px center}
   .meta {flex-direction:row;gap:16px}
   #search {width:50%}
-  .metrics,.primary {grid-template-columns:1fr 1fr}
-  .primary {display:grid}
+  .primary {display:grid;grid-template-columns:1fr 1fr}
   .copy {padding:26px}
   .copy .stocks svg {display:none}
-  .gallery-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
-  .gallery-grid figure:first-child {grid-column:auto}
+  #overview {display:grid;grid-template-columns:1fr 1fr;gap:12px 32px}
+  #overview p {margin:0}
+  #overview>:not(p) {grid-column:1/-1}
+  .company-detail {max-width:600px}
   .panel:not(.primary),.company-layout>section {padding:26px}
   #stories:not([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
   .story:first-child {grid-column:1/-1}
@@ -282,11 +312,14 @@ fieldset input:checked+span {color:var(--accent);background:var(--soft);box-shad
   .model .stocks {padding-top:14px}
   .stocks {font-size:14px}
   #article.panel {padding:44px}
-  .company-layout {grid-template-columns:1fr 1fr}
-  .intro,.metrics {grid-column:1/-1}
-  .metrics {grid-row:2;gap:50px}
-  .gallery-grid {grid-template-columns:1fr 1fr}
-  .gallery-grid figure:first-child {grid-column:1/-1}
+  .company-layout {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .intro,.overview,.strengths {grid-column:1/-1}
+  .company-copy,.intro p {font-size:15px}
+  .credential-wall {display:grid;grid-template-rows:auto 1fr}
+  .credential {gap:14px;padding-block:28px;font-size:15px}
+  .credential svg:first-child {width:34px;height:34px}
+  #credentials {gap:14px}
+  #strengths {grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
   #categories {margin:18px 0}
   #stories {gap:18px}
   .story h2 {font-size:17px}
@@ -304,6 +337,7 @@ fieldset input:checked+span {color:var(--accent);background:var(--soft);box-shad
 @media(hover:hover) {
   #nav a:hover,.story:hover h2,#filters:hover,.choices button[aria-pressed=false]:hover {color:var(--accent)}
   .model a:hover {background-color:color-mix(in srgb,var(--soft) 45%,transparent)}
+  .company-layout :is(.credential,.event):hover {color:var(--accent);background:var(--soft)}
   .icon-button:hover {background-color:var(--soft)}
 }
 @media(prefers-reduced-motion:reduce) {

@@ -38,13 +38,50 @@ thead th{background:var(--subtle);color:var(--muted);font-size:13px;font-weight:
 .tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .tag.active{background:var(--success-soft);color:var(--success)}.empty{text-align:center;padding:22px;color:var(--muted)}
 .rate-card{padding:15px 17px;margin-bottom:15px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.rate-input{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rate-input input{width:106px}
+#product-rows td:first-child{white-space:normal;overflow-wrap:anywhere}
+.product-actions,.model-tools,.model-field,#manage-models{display:flex;align-items:center;gap:8px}
+.model-tools{min-width:0;flex:1}
+.model-field{gap:12px;font-weight:600;min-width:0;flex:0 1 300px;white-space:nowrap}
+.model-picker{position:relative;flex:1;min-width:0}
+#reference-product{appearance:none;height:40px;padding:0 36px 0 12px;font-weight:550;text-overflow:ellipsis;cursor:pointer}
+#reference-product:hover{border-color:var(--accent)}
+.model-picker svg{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+#manage-models{gap:3px;min-height:40px;white-space:nowrap}
+#manage-models svg,.model-picker svg{width:16px;height:16px}
+@media(max-width:600px){
+  .model-tools{display:contents}
+  .model-field{flex:1 1 100%;gap:8px}
+  .reference-tools{gap:6px}
+  #manage-models{margin-left:-8px}
+  #reference-product,#manage-models,#reference-edit{min-height:44px}
+  .product-actions{margin-left:auto}
+  #products .toolbar input.search{width:100%}
+}
 .tabs{display:flex;gap:20px;padding:0 16px;border-bottom:1px solid var(--rule)}
 .tab{min-height:44px;padding:9px 2px;background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);font-weight:630;white-space:nowrap}
 .tab:hover,.tab[aria-pressed=true]{color:var(--accent)}.tab[aria-pressed=true]{border-color:var(--accent)}
 .content-area{padding:15px}.content-list{display:grid;gap:0}
 .content-item{padding:13px 0;border-bottom:1px solid var(--rule)}.content-item:last-child{border-bottom:0}
-.company-text{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:7px;color:var(--muted)}
+.content-item,.company-row>div,.company-fields{min-width:0;overflow-wrap:anywhere}
+.dialog-body>*{min-width:0;overflow-wrap:anywhere}
+.company-count{font-size:13px;color:var(--muted);margin-left:9px;font-weight:500}
+.company-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:5px 0 5px 12px}
+.company-row+.company-row{border-top:1px solid var(--subtle)}
+.company-row strong{font-weight:550}
+.company-actions{display:flex}
+.company-fields{display:grid;grid-template-columns:2fr 1fr 1fr 1.5fr;gap:12px}
+.company-fields .field:only-child{grid-column:1/-1}
+.company-fields input,.company-fields select{min-height:42px}
+#company-pane .link-button{min-height:40px}
+@media(max-width:760px){
+  .company-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .company-fields .field:first-child,.company-fields .field:last-child{grid-column:1/-1}
+  .company-row{padding:10px 0 4px;grid-template-columns:minmax(0,1fr);gap:0}
+  .company-actions{justify-content:flex-end}
+  #company-pane .link-button{min-height:44px;min-width:48px}
+  .markdown-tools>.field{width:100%}
+}
+@media(max-width:420px){.company-fields{grid-template-columns:minmax(0,1fr)}}
 dialog{width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 30px);border:1px solid var(--rule);border-radius:12px;padding:0;color:var(--ink);box-shadow:var(--shadow)}
 dialog.wide{width:min(820px,calc(100% - 24px))}dialog::backdrop{background:#17233d66}
 .dialog-head,.dialog-foot{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--white)}
@@ -95,7 +132,25 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
 #news-pane tbody td:first-child{width:100%;white-space:normal;min-width:165px}
 #rule-rows td:last-child{white-space:normal;overflow-wrap:anywhere}
 .news-time{font-variant-numeric:tabular-nums}
-.news-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.news-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.news-tools select{width:auto;max-width:min(180px,100%);min-height:40px}
+.news-keywords{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--muted);font-size:12px;font-weight:450;margin-top:4px}
+.news-class,.category-description,#category-rows td:first-child{white-space:normal;overflow-wrap:anywhere}
+.news-class,#category-rows td:first-child{min-width:110px;max-width:154px}
+.category-description{width:42%;color:var(--muted)}
+.category-preview{padding:14px 16px;background:var(--subtle);border-bottom:1px solid var(--rule)}
+#category-preview{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+#category-preview span{border-radius:20px;padding:5px 14px;background:white;color:var(--muted);overflow-wrap:anywhere}
+#category-preview span:first-child{background:#00977d;color:white}
+.news-meta{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,3fr);gap:12px}
+.tag-input{display:flex;gap:6px;align-items:center;flex-wrap:wrap;border:1px solid var(--control-border);border-radius:var(--radius);padding:5px 8px}
+.tag-input:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.tag-input input[type=text]{border:0;outline:0;padding:2px;flex:1 1 155px}
+.tag-input button{display:inline-flex;align-items:center;text-align:left;max-width:100%;padding:3px 8px;gap:6px;color:var(--accent);background:var(--accent-soft);border:0;border-radius:5px;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.tag-input button::after{content:'×';font-size:16px;line-height:1}
+.tag-input button:hover{background:#dbe5ff}
+@media(max-width:680px){.news-meta{grid-template-columns:minmax(0,1fr)}.news-tools select{max-width:100%}}
+@media(max-width:540px){.menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.side-button{justify-content:center}}
 .sort-button{display:inline-flex;align-items:center;gap:6px}
 .sort-button svg{width:13px;height:13px;color:var(--accent)}
 .sort-button[data-direction=ascending] svg{transform:rotate(180deg)}
@@ -113,6 +168,9 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
   #news-pane tbody td:first-child{min-width:0}
   .adaptive-table td,.adaptive-table th{padding-inline:10px;overflow-wrap:anywhere}
   .adaptive-table td.actions,.adaptive-table td.news-time{white-space:nowrap}
+  #categories-pane th,#category-rows td.num{white-space:nowrap}
+  .news-class,#category-rows td:first-child{min-width:92px}
+  .category-description{width:auto}
 }
 </style>
 </head>
@@ -123,27 +181,45 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
   <nav class="menu" aria-label="管理导航">
     <button class="side-button" type="button" data-page="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16m-10 0v9"/></svg>商品与报价管理</button>
     <button class="side-button" type="button" data-page="rates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 18h16M7 15V9m5 6V6m5 9v-4"/></svg>汇率与数据源管理</button>
-    <button class="side-button" type="button" data-page="content"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></svg>资讯与内容管理</button>
+    <button class="side-button" type="button" data-page="content"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></svg>资讯管理</button>
+    <button class="side-button" type="button" data-page="company"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 21h20M5 21V5l10-2v18m0-13 5 2v11M8 9h4m-4 4h4m-4 4h4"/></svg>企业看板</button>
   </nav>
 </aside>
 <main><div class="workspace">
 <section id="products" aria-labelledby="products-title">
   <header class="page-head"><h1 id="products-title">商品与报价管理</h1><span id="product-date" class="quiet"></span></header>
   <div class="surface">
-    <div class="toolbar"><input id="product-search" class="search" type="search" placeholder="搜索型号或系列" aria-label="搜索型号或系列"><button class="button primary" type="button" id="import-open">批量导入</button></div>
+    <div class="toolbar">
+      <input id="product-search" class="search" type="search" placeholder="搜索型号或系列" aria-label="搜索型号或系列">
+      <div class="product-actions">
+        <button class="button" type="button" id="import-open">批量导入</button>
+        <button class="button primary" type="button" id="add-model">新增型号</button>
+      </div>
+    </div>
     <div class="scroll"><table><thead><tr><th scope="col">型号</th><th scope="col" class="num">今日底价（CNY）</th><th scope="col" class="num">国内仓库存</th><th scope="col" class="num">海外仓库存</th><th scope="col" class="actions">操作</th></tr></thead><tbody id="product-rows"></tbody></table></div>
   </div>
 </section>
 <section id="rates" aria-labelledby="rates-title" hidden>
   <header class="page-head"><h1 id="rates-title">汇率与数据源管理</h1></header>
-  <form id="rate-form" class="surface rate-card">
-    <div><h2>当前采用汇率</h2><p id="active-rate" class="active-rate"></p><p class="quiet" id="rate-date"></p></div>
-    <div class="rate-input"><label for="rate">录入汇率</label><input id="rate" type="number" min="0.0001" step="0.0001" value="7.1200" required aria-label="一美元兑换的人民币金额"><span>CNY / USD</span><button id="rate-lock" class="button primary" type="submit">锁定并应用</button></div>
-  </form>
+  <div class="surface rate-card">
+    <div><h2>今日汇率</h2><p id="active-rate" class="active-rate"></p><p class="quiet" id="rate-date"></p></div>
+    <button id="rate-edit" class="button" type="button">编辑</button>
+  </div>
   <div class="surface">
     <div class="tabs" aria-label="参考价与抓取规则"><button class="tab" type="button" data-rate-tab="reference">全球参考价</button><button class="tab" type="button" data-rate-tab="rules">抓取规则</button></div>
     <div id="reference-pane">
-      <div class="toolbar"><label class="field">型号<select id="reference-product"></select></label><button id="reference-edit" class="button primary" type="button">手动录入</button></div>
+      <div class="toolbar reference-tools">
+        <div class="model-tools">
+          <label class="model-field">型号
+            <span class="model-picker">
+              <select id="reference-product"></select>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+            </span>
+          </label>
+          <button type="button" id="manage-models" class="link-button">管理型号<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></button>
+        </div>
+        <button id="reference-edit" class="button primary" type="button">手动录入</button>
+      </div>
       <div class="scroll"><table><thead><tr><th scope="col">区域</th><th scope="col" class="num">参考价（USD）</th><th scope="col" class="num">参考价（CNY）</th></tr></thead><tbody id="reference-rows"></tbody></table></div>
     </div>
     <div id="rules-pane" hidden>
@@ -153,21 +229,35 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
   </div>
 </section>
 <section id="content" aria-labelledby="content-title" hidden>
-  <header class="page-head"><h1 id="content-title">资讯与内容管理</h1></header>
+  <header class="page-head"><h1 id="content-title">资讯管理</h1></header>
   <div class="surface">
-    <div class="tabs" aria-label="内容分类"><button class="tab" type="button" data-content-tab="news">已抓取资讯</button><button class="tab" type="button" data-content-tab="company">企业看板</button></div>
+    <div class="tabs" aria-label="资讯管理"><button class="tab" type="button" data-content-tab="news">已抓取资讯</button><button class="tab" type="button" data-content-tab="categories">资讯分类</button></div>
     <div id="news-pane">
       <div class="toolbar">
         <div class="news-tools">
           <button id="fetch-news" class="button primary" type="button">抓取资讯</button>
+          <select id="category-filter" aria-label="按资讯分类筛选"></select>
           <button id="sort-published" class="button sort-button" type="button"><span></span><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 6h10L8 11z"/></svg></button>
         </div>
         <p id="fetch-status" class="quiet" role="status"></p>
       </div>
-      <div class="scroll"><table><thead><tr><th scope="col">标题</th><th scope="col" id="news-published" aria-sort="descending">发布时间</th><th scope="col">状态</th><th scope="col" class="actions">操作</th></tr></thead><tbody id="news-rows"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th scope="col">标题 / 标签</th><th scope="col">分类</th><th scope="col" id="news-published" aria-sort="descending">发布时间</th><th scope="col">状态</th><th scope="col" class="actions">操作</th></tr></thead><tbody id="news-rows"></tbody></table></div>
+      <p class="empty quiet" id="news-empty" hidden>该分类下暂无资讯</p>
     </div>
-    <div id="company-pane" class="content-area content-list" hidden></div>
+    <div id="categories-pane" hidden>
+      <div class="toolbar"><button id="add-category" class="button primary" type="button">新增分类</button><p class="quiet">排序值越小越靠前，点击资讯数可查看关联资讯。</p></div>
+      <div class="category-preview">
+        <div class="spread"><h3>前台分类预览</h3><span class="quiet">仅显示已启用且有上架资讯的分类</span></div>
+        <div id="category-preview"></div>
+      </div>
+      <div class="scroll"><table><thead><tr><th scope="col">分类名称</th><th scope="col">分类描述</th><th scope="col" class="num">资讯数</th><th scope="col" class="num">排序</th><th scope="col">状态</th><th scope="col" class="actions">操作</th></tr></thead><tbody id="category-rows"></tbody></table></div>
+      <p class="empty quiet" id="categories-empty" hidden>暂无分类，请新增分类。</p>
+    </div>
   </div>
+</section>
+<section id="company" aria-labelledby="company-title" hidden>
+  <header class="page-head"><h1 id="company-title">企业看板</h1></header>
+  <div id="company-pane" class="surface content-area content-list"></div>
 </section>
 </div></main>
 </div>
@@ -177,7 +267,8 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
   <div id="dialog-body" class="dialog-body"></div>
   <div id="dialog-foot" class="dialog-foot"><button id="dialog-cancel" class="button" type="button">取消</button><button id="dialog-submit" class="button primary" type="submit"></button></div></form>
 </dialog>
-<script src="markdown.js"></script>
+<script src="../智能供应链平台原型/markdown.js"></script>
+<script src="../智能供应链平台原型/company.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -219,74 +310,48 @@ const initialNews=[
  ['access-rules','2026-11-27T16:20:00+08:00','美国发布先进半导体远程算力访问规则','部分海外数据中心及特定远程算力供应安排纳入规则。','适用判断需要结合设备、目的地、用途与交易方。相关主体可能需要核查客户所有权和控制关系。'],
  ['exports','2026-11-27T10:05:00+08:00','前十个月集成电路和存储部件出口同比增长','海关统计反映商品类别的同比变化。','相关出口类别的数据不直接代表某一款 GPU 的出货量或库存。']
 ].map(makeNews);
-const newsStorageKey='smart-supply-platform.admin.news.v1';
-function readNews(backfill=false){
-  const stored=localStorage.getItem(newsStorageKey);
-  if(stored===null)return initialNews;
-  const entries=JSON.parse(stored);
-  const updated=entries.map(item=>{
-    if(renderMarkdown(item.markdown,resolveNewsImage).querySelector('img'))return item;
-    return {...item,markdown:item.markdown+'\n\n'+newsImageMarkdown(item.id)};
-  });
-  if(backfill&&updated.some((item,index)=>item!==entries[index])){
-    try{localStorage.setItem(newsStorageKey,JSON.stringify(updated));}catch{}
-  }
-  return updated;
-}
-let news=initialNews;
-try{news=readNews(true);}catch{}
-function saveNews(update){
-  const updated=update(readNews());
-  localStorage.setItem(newsStorageKey,JSON.stringify(updated));
-  news=updated;
-}
-const company=[
-  {title:'企业简介',markdown:'面向算力设备采购与运维，提供配置核对、仓储协同与设备交接。'},
-  {title:'荣誉资质',markdown:`### 设备检验
-![检验人员检查服务器部件](assets/inspection.webp)
-
-检验流程覆盖外观、随附资料和基本运行状态。
-
-### 仓储管理
-![货架上的设备箱](assets/warehouse.webp)
-
-按仓区核对设备、箱件和交接记录。
-
-### 线缆实训
-![工作人员整理机柜线缆](assets/cabling.webp)
-
-整理机柜线缆并核查设备连接。`},
-  {title:'参展动态',markdown:`### 设备展台
-![展台上的服务器机柜](assets/exhibit.webp)
-
-展台介绍服务器机柜与设备配置。
-
-### 机架讲解
-![讲解人员指向机架设备](assets/rack.webp)
-
-围绕机架配置和安装要求进行讲解。
-
-### 设备交接
-![工作人员核对服务器部件](assets/handover.webp)
-
-现场展示设备核对和交接流程。`},
-  {title:'业务概况',markdown:`### 业务结构
-| 工单类别 | 占比 |
-| --- | --- |
-| 配置核对 | 50% |
-| 仓储协同 | 30% |
-| 交付支持 | 20% |
-
-### 月度交付
-| 月份 | 批次 |
-| --- | --- |
-| 6月 | 4 |
-| 7月 | 7 |
-| 8月 | 6 |
-| 9月 | 9 |
-| 10月 | 8 |
-| 11月 | 12 |`}
+const defaultCategories=[
+  {id:'compute',name:'算力趋势',description:'算力基础设施、芯片技术与行业趋势',sort:10,enabled:true},
+  {id:'nvidia',name:'英伟达动态',description:'英伟达产品发布、技术进展与公司动态',sort:20,enabled:true},
+  {id:'customs',name:'海关政策',description:'海关监管、进出口统计与通关政策',sort:30,enabled:true},
+  {id:'trade',name:'中美贸易',description:'中美贸易政策、出口管制与关税调整',sort:40,enabled:true}
 ];
+// Static samples stand in for AI classification and keyword extraction.
+const sampleTopics={
+  vera:['nvidia',['智能体','NVIDIA','服务器']],
+  dbox:['compute',['全闪存','Supermicro']],
+  helios:['compute',['机架系统','AMD']],
+  'access-rules':['trade',['出口管制','远程算力']],
+  exports:['customs',['出口统计','集成电路']],
+  mi400:['compute',['科学计算','AMD','MI400']]
+};
+function classifySample(item,groups){
+  const [id,tags]=sampleTopics[item.id]||['',[]];
+  return {...item,categoryId:groups.some(group=>group.enabled&&group.id===id)?id:'',tags};
+}
+const newsStorageKey='smart-supply-platform.admin.news.v2';
+function readContent(){
+  const stored=localStorage.getItem(newsStorageKey);
+  if(stored!==null)return JSON.parse(stored);
+  const legacy=localStorage.getItem('smart-supply-platform.admin.news.v1');
+  const entries=legacy===null?initialNews:JSON.parse(legacy);
+  const items=entries.map(entry=>{
+    const item=classifySample(entry,defaultCategories);
+    if(!renderMarkdown(item.markdown,resolveNewsImage).querySelector('img'))item.markdown+='\n\n'+newsImageMarkdown(item.id);
+    return item;
+  });
+  return {news:items,categories:defaultCategories};
+}
+let categories=defaultCategories,news=initialNews.map(item=>classifySample(item,categories));
+try{({news,categories}=readContent());}catch{}
+function saveContent(update){
+  const updated=update(readContent());
+  localStorage.setItem(newsStorageKey,JSON.stringify(updated));
+  ({news,categories}=updated);
+}
+function saveNews(update){
+  saveContent(data=>({...data,news:update(data.news,data.categories)}));
+}
 const date=new Intl.DateTimeFormat('zh-CN',{dateStyle:'long'}).format(new Date());
 $('product-date').textContent=$('rate-date').textContent=date;
 const number=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
@@ -418,21 +483,44 @@ function renderGoods(){
   displayRows($('product-rows'),rows);
 }
 function editGoods(product){
-  const price=input(product.price,{type:'number',min:0,step:.01,required:true});
-  const domestic=input(product.domestic,{type:'number',min:0,step:1});
-  const overseas=input(product.overseas,{type:'number',min:0,step:1});
+  const model=input(product?.model,{required:true});
+  const series=input(product?.series,{required:true});
+  const identity=make('div',null,'form-grid');
+  identity.append(field('型号',model),field('系列',series));
+  const price=input(product?.price,{type:'number',min:0,step:.01,required:product?.price!=null});
+  const domestic=input(product?.domestic,{type:'number',min:0,step:1});
+  const overseas=input(product?.overseas,{type:'number',min:0,step:1});
+  if(!price.required)price.placeholder='可稍后填写';
   const list=make('div',null,'form-grid');
   list.append(field('国内仓库存',domestic),field('海外仓库存',overseas));
-  openDialog('编辑 '+product.model,[field('今日底价（CNY）',price),list],()=>{
-    Object.assign(product,{price:Number(price.value),domestic:domestic.value===''?null:Number(domestic.value),overseas:overseas.value===''?null:Number(overseas.value)});
-    dialog.close();renderGoods();$('product-search').focus();notify('已保存 '+product.model);
+  const error=make('p',null,'error');
+  error.setAttribute('role','alert');
+  openDialog(product?'编辑 '+product.model:'新增型号',[identity,error,field('今日底价（CNY）',price),list],()=>{
+    const name=model.value.trim(),family=series.value.trim();
+    if(!name||!family){
+      error.textContent='请填写型号和系列。';(name?series:model).focus();return;
+    }
+    if(name.includes(',')||goods.some(p=>p!==product&&p.model.toLowerCase()===name.toLowerCase())){
+      error.textContent=name.includes(',')?'型号不能包含 CSV 分隔符“,”。':'该型号已存在，请直接编辑已有商品。';
+      model.focus();return;
+    }
+    const values={model:name,series:family,price:price.value===''?null:price.valueAsNumber,
+      domestic:domestic.value===''?null:domestic.valueAsNumber,overseas:overseas.value===''?null:overseas.valueAsNumber};
+    if(product)Object.assign(product,values);
+    else goods.push({...values,reference:regions.map(()=>null)});
+    const search=$('product-search');
+    if(!(name+' '+family).toLowerCase().includes(search.value.trim().toLowerCase()))search.value='';
+    dialog.close();renderGoods();renderModels(product?select.value:goods.length-1);
+    search.focus();notify('已保存 '+name);
   });
+  (product?price:model).focus();
 }
+$('add-model').addEventListener('click',()=>editGoods());
 $('product-search').addEventListener('input',renderGoods);
 
 const csvHeader='型号,今日底价,国内仓库存,海外仓库存';
-const sampleCsv=csvHeader+'\nH100 SXM,152500,14,8\nH200 SXM,198800,6,2';
 function previewImport(){
+  const sampleCsv=csvHeader+'\n'+goods[0].model+',152500,14,8\n'+goods[1].model+',198800,6,2';
   const csv=area('',5);csv.placeholder=csvHeader;
   const file=input('',{type:'file'});file.accept='.csv,text/csv';
   const warning=make('p',null,'error');warning.setAttribute('role','alert');
@@ -487,26 +575,40 @@ function previewImport(){
   validate();
 }
 $('import-open').addEventListener('click',previewImport);
-let activeRate=Number($('rate').value);
+let activeRate=7.12;
 function renderActiveRate(){
   $('active-rate').textContent='1 USD = '+activeRate.toFixed(4)+' CNY';
 }
 renderActiveRate();
-$('rate-form').addEventListener('submit',event=>{
-  event.preventDefault();
-  const rate=$('rate');
-  if(!rate.checkValidity())return;
-  const nextRate=Number(rate.value);
-  openDialog('采用今日汇率',[make('p','1 USD = '+nextRate.toFixed(4)+' CNY'),make('p','确认后更新全球参考价的人民币换算金额。','muted')],()=>{
-    activeRate=nextRate;
+$('rate-edit').addEventListener('click',()=>{
+  const rate=input(activeRate.toFixed(4),{type:'number',min:0.0001,step:0.0001,required:true});
+  openDialog('编辑今日汇率',[field('1 美元兑换的人民币金额（CNY）',rate),make('p','保存后将按新汇率重新计算全球参考价的人民币金额。','muted')],()=>{
+    activeRate=rate.valueAsNumber;
     renderActiveRate();renderReference();
-    dialog.close();notify('已应用今日汇率');
-  },{label:'确认采用'});
+    dialog.close();notify('已保存今日汇率');
+  });
+  rate.focus();
 });
 const select=$('reference-product');
-for(const [index,product] of goods.entries()){
-  const option=make('option',product.model);option.value=index;select.append(option);
+function renderModels(selected){
+  const groups=new Map();
+  for(const [index,product] of goods.entries()){
+    if(!groups.has(product.series)){
+      const group=make('optgroup');
+      group.label=product.series;
+      groups.set(product.series,group);
+    }
+    groups.get(product.series).append(new Option(product.model,index));
+  }
+  select.replaceChildren(...groups.values());
+  select.value=selected;
+  renderReference();
 }
+$('manage-models').addEventListener('click',()=>{
+  showPage('products');
+  $('product-search').value=goods[Number(select.value)].model;
+  renderGoods();$('product-search').select();
+});
 function renderReference(){
   const product=goods[Number(select.value)];
   displayRows($('reference-rows'),regions.map((region,i)=>row([[region],[fmt(product.reference[i]),'num'],[fmt(product.reference[i]==null?null:product.reference[i]*activeRate),'num']])));
@@ -531,11 +633,13 @@ $('rules-edit').addEventListener('click',()=>{
   });
 });
 function wireTabs(kind,initial){
-  const keys=kind==='rate'?['reference','rules']:['news','company'];
   const buttons=[...document.querySelectorAll('[data-'+kind+'-tab]')];
   function show(key){
-    for(const k of keys)$(k+'-pane').hidden=k!==key;
-    for(const b of buttons)b.setAttribute('aria-pressed',b.getAttribute('data-'+kind+'-tab')===key);
+    for(const b of buttons){
+      const id=b.getAttribute('data-'+kind+'-tab');
+      $(id+'-pane').hidden=id!==key;
+      b.setAttribute('aria-pressed',id===key);
+    }
   }
   for(const b of buttons)b.addEventListener('click',()=>show(b.getAttribute('data-'+kind+'-tab')));
   show(initial);
@@ -550,8 +654,9 @@ $('fetch-news').addEventListener('click',()=>{
   setTimeout(()=>{
     try{
       let added=0;
-      saveNews(current=>{
-        const incoming=fetchedNews.filter(item=>!current.some(existing=>existing.id===item.id));
+      saveNews((current,groups)=>{
+        const incoming=fetchedNews.filter(item=>!current.some(existing=>existing.id===item.id))
+          .map(item=>classifySample(item,groups));
         added=incoming.length;
         return [...current,...incoming];
       });
@@ -567,16 +672,166 @@ const publishedFormat=new Intl.DateTimeFormat('sv-SE',{
   timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',
   hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 });
+const categoryFilter=$('category-filter');
+categoryFilter.addEventListener('change',renderNews);
+function categoryName(id){
+  const group=categories.find(group=>group.id===id);
+  return group?group.name+(group.enabled?'':'（已停用）'):'待分类';
+}
+function categorySelector(current=''){
+  const control=make('select');
+  control.append(new Option('待分类',''));
+  for(const group of categories){
+    if(group.enabled||group.id===current)control.append(new Option(categoryName(group.id),group.id));
+  }
+  control.value=current;
+  return control;
+}
+function renderCategories(){
+  const previous=categoryFilter.options.length?categoryFilter.value:'all';
+  categoryFilter.replaceChildren(new Option('全部分类','all'),new Option('待分类',''));
+  const preview=$('category-preview');
+  preview.replaceChildren(make('span','全部'));
+  const rows=categories.map(group=>{
+    categoryFilter.append(new Option(categoryName(group.id),group.id));
+    const related=news.filter(item=>item.categoryId===group.id);
+    if(group.enabled&&related.some(item=>item.active))preview.append(make('span',group.name));
+    const count=button(String(related.length),()=>{
+      categoryFilter.value=group.id;
+      document.querySelector('[data-content-tab="news"]').click();
+      renderNews();categoryFilter.focus();
+    },'link-button');
+    count.setAttribute('aria-label','查看'+group.name+'的 '+related.length+' 条资讯');
+    const actions=make('div');
+    actions.append(button('编辑',()=>editCategory(group),'link-button'),
+      button(group.enabled?'停用':'启用',()=>toggleCategory(group),'link-button'),
+      button('删除',()=>deleteCategory(group,related.length),'link-button danger-text'));
+    return row([[make('span',group.name,'name')],[group.description||'—','category-description'],[count,'num'],
+      [group.sort,'num'],[make('span',group.enabled?'已启用':'已停用',group.enabled?'tag active':'tag')],[actions,'actions']]);
+  });
+  if(previous==='all'||previous===''||categories.some(group=>group.id===previous))categoryFilter.value=previous;
+  displayRows($('category-rows'),rows);
+  $('categories-empty').hidden=rows.length>0;
+}
+function saveCategory(update,error,message){
+  try{
+    saveContent(update);
+  }catch{
+    error.textContent='保存失败，请检查浏览器存储设置后重试。';
+    return;
+  }
+  dialog.close();renderNews();notify(message);
+}
+function editCategory(group){
+  const name=input(group?.name,{required:true});
+  const description=area(group?.description,2);
+  description.placeholder='描述分类覆盖的主题，供 AI 归类时参考';
+  const sort=input(group?.sort??(categories.at(-1)?.sort??0)+10,{type:'number',min:0,step:1,required:true});
+  const state=make('select');
+  state.append(new Option('启用','on'),new Option('停用','off'));
+  state.value=group?.enabled===false?'off':'on';
+  const details=make('div',null,'form-grid');
+  details.append(field('排序（数值小的在前）',sort),field('状态',state));
+  const error=make('p',null,'error');
+  error.setAttribute('role','alert');
+  openDialog(group?'编辑分类':'新增分类',[field('分类名称',name),field('分类描述',description),details,error],()=>{
+    const value=name.value.trim();
+    if(!value||['全部','全部分类','待分类'].includes(value)||categories.some(c=>c.id!==group?.id&&c.name.toLowerCase()===value.toLowerCase())){
+      error.textContent=value?'该名称已存在或为系统保留名称，请更换。':'请填写分类名称。';
+      name.focus();return;
+    }
+    const next={id:group?.id??crypto.randomUUID(),name:value,description:description.value.trim(),sort:sort.valueAsNumber,enabled:state.value==='on'};
+    saveCategory(data=>{
+      const list=group?data.categories.map(c=>c.id===group.id?next:c):[...data.categories,next];
+      return {...data,categories:list.sort((a,b)=>a.sort-b.sort)};
+    },error,group?'已保存分类':'已新增分类');
+  });
+  name.focus();
+}
+$('add-category').addEventListener('click',()=>editCategory());
+function toggleCategory(group){
+  const action=group.enabled?'停用':'启用';
+  const error=make('p',null,'error');
+  const hint=group.enabled?'停用后，前台分类栏将隐藏此分类，新资讯也不能选用它。现有资讯保留原分类和上下架状态。':'启用后可以为资讯选择此分类。有上架资讯时，前台分类栏将显示它。';
+  openDialog(action+'分类',[make('p',group.name,'name'),make('p',hint),error],()=>{
+    saveCategory(data=>({...data,categories:data.categories.map(c=>c.id===group.id?{...c,enabled:!group.enabled}:c)}),error,'已'+action+'分类');
+  },{label:'确认'+action});
+}
+function deleteCategory(group,count){
+  const error=make('p',null,'error');
+  const content=[make('p','确定删除「'+group.name+'」吗？','name')];
+  const target=make('select');
+  if(count){
+    target.required=true;
+    target.append(new Option('请选择目标分类',''));
+    for(const c of categories)if(c.enabled&&c.id!==group.id)target.append(new Option(c.name,c.id));
+    content.push(make('p','该分类下有 '+count+' 条资讯。删除前需将它们移至其他启用的分类，上下架状态保持不变。'));
+    if(target.options.length===1){
+      openDialog('暂时无法删除',[...content,make('p','请先新增或启用其他分类。','muted')]);return;
+    }
+    content.push(field('迁移至',target));
+  }
+  openDialog('删除分类',[...content,error],()=>{
+    saveCategory(data=>{
+      if(data.news.some(n=>n.categoryId===group.id)&&!data.categories.some(c=>c.enabled&&c.id===target.value&&c.id!==group.id)){
+        throw new Error('Target category unavailable');
+      }
+      return {categories:data.categories.filter(c=>c.id!==group.id),
+        news:data.news.map(item=>item.categoryId===group.id?{...item,categoryId:target.value}:item)};
+    },error,count?'已迁移资讯并删除分类':'已删除分类');
+  },{label:count?'迁移并删除':'确认删除',danger:true});
+}
+function keywordList(tags){
+  const list=make('div',null,'news-keywords');
+  for(const tag of tags)list.append(make('span','#'+tag));
+  return list;
+}
+function tagEditor(initial){
+  const tags=[...initial];
+  const wrapper=make('div',null,'editor-pane');
+  const container=make('div',null,'tag-input');
+  const entry=input('');
+  entry.id='news-tags';
+  entry.placeholder='输入标签，按回车添加';
+  const label=make('label','标签','editor-label');
+  label.htmlFor=entry.id;
+  wrapper.append(label,container);
+  function draw(){
+    for(const chip of container.querySelectorAll('button'))chip.remove();
+    tags.forEach((tag,index)=>{
+      const chip=button(tag,()=>{tags.splice(index,1);draw();entry.focus();},'');
+      chip.setAttribute('aria-label','移除标签 '+tag);
+      container.insertBefore(chip,entry);
+    });
+  }
+  function commit(){
+    for(const part of entry.value.split(/[,，、\n]/)){
+      const tag=part.trim().replace(/^[#＃]+/,'').trim();
+      if(tag&&!tags.some(value=>value.toLowerCase()===tag.toLowerCase()))tags.push(tag);
+    }
+    entry.value='';draw();
+  }
+  entry.addEventListener('keydown',event=>{
+    if(!event.isComposing&&['Enter',',','，'].includes(event.key)){
+      event.preventDefault();commit();
+    }
+  });
+  container.append(entry);draw();
+  return {wrapper,values:()=>{commit();return tags;}};
+}
 let latestFirst=true;
 $('sort-published').addEventListener('click',()=>{
   latestFirst=!latestFirst;renderNews();
 });
 function renderNews(){
+  renderCategories();
   const direction=latestFirst?'descending':'ascending';
   $('news-published').setAttribute('aria-sort',direction);
   $('sort-published').dataset.direction=direction;
   $('sort-published').querySelector('span').textContent=latestFirst?'发布时间 · 最新优先':'发布时间 · 最早优先';
-  const items=news.map(item=>({item,time:Date.parse(item.publishedAt)}));
+  const items=news.filter(item=>categoryFilter.value==='all'||item.categoryId===categoryFilter.value)
+    .map(item=>({item,time:Date.parse(item.publishedAt)}));
+  $('news-empty').hidden=items.length>0;
   items.sort((a,b)=>{
     if(!Number.isFinite(a.time))return Number.isFinite(b.time)?1:0;
     if(!Number.isFinite(b.time))return -1;
@@ -595,13 +850,18 @@ function renderNews(){
     actions.append(toggle);
     const published=Number.isFinite(time)?make('time',publishedFormat.format(time)):'暂无';
     if(published instanceof Node)published.dateTime=item.publishedAt;
-    return row([[make('span',item.title,'name')],[published,'news-time'],[make('span',item.active?'展示中':'已下架',item.active?'tag active':'tag')],[actions,'actions']]);
+    const title=make('div');
+    title.append(make('span',item.title,'name'));
+    if(item.tags.length)title.append(keywordList(item.tags));
+    return row([[title],[categoryName(item.categoryId),'news-class'],[published,'news-time'],[make('span',item.active?'展示中':'已下架',item.active?'tag active':'tag')],[actions,'actions']]);
   }));
 }
 function showNews(item){
   const content=make('article',null,'markdown');
   content.append(renderMarkdown(item.markdown,resolveNewsImage));
-  openDialog(item.title,[content]);
+  const meta=make('div');
+  meta.append(make('strong',categoryName(item.categoryId)),keywordList(item.tags));
+  openDialog(item.title,[meta,content]);
 }
 function updateNews(id,changes,error,message){
   try{
@@ -611,10 +871,14 @@ function updateNews(id,changes,error,message){
     return;
   }
   const focusId=(changes.active===undefined?'edit-news-':'status-news-')+id;
-  dialog.close();renderNews();$(focusId).focus();notify(message);
+  dialog.close();renderNews();($(focusId)||categoryFilter).focus();notify(message);
 }
 function editNews(item){
   const title=input(item.title,{required:true});
+  const category=categorySelector(item.categoryId);
+  const keywords=tagEditor(item.tags);
+  const meta=make('div',null,'news-meta');
+  meta.append(field('分类',category),keywords.wrapper);
   const {editor,split,refresh}=markdownEditor(item.markdown,resolveNewsImage);
   const insertImage=button('插入样例配图',()=>{
     editor.value=editor.value.trimEnd()+'\n\n'+newsImageMarkdown(item.id);
@@ -625,7 +889,7 @@ function editNews(item){
   editor.required=true;
   const error=make('p',null,'error');
   error.setAttribute('role','alert');
-  openDialog('编辑资讯',[field('标题',title),tools,split,error],async()=>{
+  openDialog('编辑资讯',[field('标题',title),meta,tools,split,error],async()=>{
     const editedTitle=title.value.trim(),markdown=editor.value;
     if(!editedTitle||!markdown.trim()){
       error.textContent='请填写标题和 Markdown 正文。';
@@ -639,16 +903,16 @@ function editNews(item){
       return;
     }
     error.textContent='';
-    title.readOnly=editor.readOnly=insertImage.disabled=$('dialog-submit').disabled=true;
+    title.readOnly=editor.readOnly=meta.inert=insertImage.disabled=$('dialog-submit').disabled=true;
     const results=await Promise.allSettled(Array.from(images,image=>image.decode()));
     if(!dialog.open||!editor.isConnected)return;
-    title.readOnly=editor.readOnly=insertImage.disabled=$('dialog-submit').disabled=false;
+    title.readOnly=editor.readOnly=meta.inert=insertImage.disabled=$('dialog-submit').disabled=false;
     if(!results.some(result=>result.status==='fulfilled')){
       error.textContent='图片无法加载。请检查图片路径或插入样例配图。';
       editor.focus();
       return;
     }
-    updateNews(item.id,{title:editedTitle,markdown},error,'已保存资讯');
+    updateNews(item.id,{title:editedTitle,markdown,categoryId:category.value,tags:keywords.values()},error,'已保存资讯');
   });
   dialog.classList.add('markdown-dialog');
   title.focus();
@@ -666,16 +930,50 @@ function confirmNewsStatus(item){
 const uploadedImages=new Map();
 const resolveUpload=path=>uploadedImages.get(path)?.url;
 let uploadId=0;
+function companyBody(item){
+  const body=make('div',null,'markdown');
+  body.append(renderMarkdown(item.markdown,resolveUpload));
+  return body;
+}
 function renderCompany(){
-  $('company-pane').replaceChildren(...company.map((item,index)=>{
+  $('company-pane').replaceChildren(...Object.entries(company).map(([key,group])=>{
     const section=make('section',null,'content-item');
     const header=make('div',null,'spread');
-    const edit=button('编辑',()=>editCompany(item,index),'link-button');
-    edit.id='edit-company-'+index;
-    edit.setAttribute('aria-label','编辑'+item.title);
-    header.append(make('h2',item.title),edit);
-    const body=make('div',null,'markdown');
-    body.append(renderMarkdown(item.markdown,resolveUpload));section.append(header,body);
+    const heading=make('h2',group.title);
+    const action=button(group.items?'新增'+group.entry:'编辑',()=>editCompany(key,group.items?null:group),'link-button');
+    action.id='company-'+key;
+    header.append(heading,action);
+    section.append(header);
+    if(!group.items){
+      action.setAttribute('aria-label','编辑'+group.title);
+      section.append(companyBody(group));
+      return section;
+    }
+    heading.append(make('span',String(group.items.length),'company-count'));
+    if(!group.items.length)section.append(make('p','暂无'+group.title,'muted'));
+    for(const item of group.items){
+      const row=make('div',null,'company-row');
+      const copy=make('div');
+      copy.append(make('strong',item.title));
+      if(item.date)copy.append(make('p',eventDescription(item),'muted'));
+      const actions=make('div',null,'company-actions');
+      const view=button('查看',()=>{
+        const content=[companyBody(item)];
+        if(item.date)content.unshift(make('p',eventDescription(item),'muted'));
+        openDialog(item.title,content);
+      },'link-button');
+      const edit=button('编辑',()=>editCompany(key,item),'link-button');
+      const remove=button('删除',()=>{
+        openDialog('删除'+group.entry,[make('p','确定删除「'+item.title+'」及其正文吗？已上传的图片会保留。')],()=>{
+          group.items.splice(group.items.indexOf(item),1);
+          dialog.close();renderCompany();$(action.id).focus();notify('已删除'+group.entry);
+        },{label:'确认删除',danger:true});
+      },'link-button danger-text');
+      for(const control of [view,edit,remove])control.setAttribute('aria-label',control.textContent+item.title);
+      actions.append(view,edit,remove);
+      row.append(copy,actions);
+      section.append(row);
+    }
     return section;
   }));
 }
@@ -702,8 +1000,22 @@ async function validatedImage(file){
     throw Error('无法解码图片。请选择其他图片文件。');
   }
 }
-function editCompany(item,index){
-  const {editor,split,refresh}=markdownEditor(item.markdown,resolveUpload);
+function editCompany(key,item){
+  const group=company[key];
+  const {editor,split,refresh}=markdownEditor(item?.markdown||'',resolveUpload);
+  const fields=make('div',null,'company-fields');
+  const title=input(item?.title,{required:true});
+  if(group.items)fields.append(field(group.entry+'标题',title));
+  let eventDate,place,type;
+  if(key==='exhibitions'){
+    eventDate=input(item?.date,{type:'date',required:true});
+    place=input(item?.place,{required:true});
+    type=make('select');
+    for(const name of exhibitionTypes)type.append(make('option',name));
+    type.value=item?.type||exhibitionTypes[0];
+    fields.append(field('活动日期',eventDate),field('活动类型',type),field('地点或平台',place));
+  }
+  editor.required=true;
   const chooser=input('',{type:'file'});
   chooser.accept='.md,.markdown,text/markdown';
   const imageFile=input('',{type:'file'});
@@ -741,10 +1053,13 @@ function editCompany(item,index){
     return found;
   }
   function deleteImage(path,image){
-    const stored=company.filter(module=>usesImage(module.markdown,path)).map(module=>module.title);
+    const stored=Object.values(company).flatMap(section=>
+      (section.items||[section]).filter(record=>usesImage(record.markdown,path))
+        .map(record=>section.items?section.title+' · '+record.title:section.title)
+    );
     const inDraft=usesImage(editor.value,path);
     const titles=new Set(stored);
-    if(inDraft)titles.add(item.title);
+    if(inDraft)titles.add(group.items?group.title+' · '+(title.value.trim()||'新建草稿'):group.title);
     if(titles.size){
       const guidance=stored.length?'请移除引用并保存正文后再删除。':'请先移除当前正文中的引用。';
       errorNotice.textContent='正在使用：'+[...titles].join('、')+'。'+guidance;
@@ -824,11 +1139,34 @@ function editCompany(item,index){
     }catch(errorInfo){if(isCurrent())error.textContent=errorInfo.message||'无法打开图片。';}
     finally{if(isCurrent())busy(false);}
   });
-  openDialog('编辑'+item.title,[tools,error,split],()=>{
-    item.markdown=editor.value;
-    dialog.close();renderCompany();$('edit-company-'+index).focus();notify('已保存'+item.title);
+  const label=(item?'编辑':'新增')+(group.entry||group.title);
+  const content=group.items?[fields,tools,error,split]:[tools,error,split];
+  openDialog(label,content,()=>{
+    for(const control of [...fields.querySelectorAll('input'),editor]){
+      if(!control.value.trim()){
+        error.textContent='请填写'+control.labels[0].firstChild.textContent+'。';
+        control.focus();
+        return;
+      }
+    }
+    const record=item||{};
+    if(!item)group.items.push(record);
+    if(group.items)record.title=title.value.trim();
+    record.markdown=editor.value;
+    if(key==='exhibitions'){
+      Object.assign(record,{date:eventDate.value,type:type.value,place:place.value.trim()});
+      sortExhibitions();
+    }
+    dialog.close();renderCompany();
+    const trigger=$('company-'+key);
+    if(group.items){
+      const rows=trigger.closest('section').querySelectorAll('.company-row');
+      rows[group.items.indexOf(record)].querySelector('button').focus();
+    }else trigger.focus();
+    notify('已保存'+(group.entry||group.title));
   },{wide:true});
   dialog.classList.add('markdown-dialog');
+  dialog.scrollTop=0;
 }
 const navigation=[...document.querySelectorAll('[data-page]')];
 function showPage(id){
@@ -841,7 +1179,7 @@ function showPage(id){
 }
 for(const b of navigation)b.addEventListener('click',()=>showPage(b.dataset.page));
 wireTabs('rate','reference');wireTabs('content','news');
-renderGoods();renderReference();renderRules();renderNews();renderCompany();showPage('products');
+renderGoods();renderModels(0);renderRules();renderNews();renderCompany();showPage('products');
 narrowView.addEventListener('change',()=>{renderGoods();renderReference();renderRules();renderNews();});
 </script>
 </body>
