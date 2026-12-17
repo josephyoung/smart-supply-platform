@@ -1,0 +1,19 @@
+[Unit]
+Description=Smart Supply Pi worker %i
+Wants=network-online.target
+After=network-online.target supply-api.service
+
+[Service]
+User=supply
+WorkingDirectory=/opt/agent-backend
+EnvironmentFile=/etc/supply/worker.env
+ExecStartPre=/opt/agent-backend/.venv/bin/python -m app.storage.db
+ExecStart=/opt/agent-backend/.venv/bin/python -m app.jobs.worker
+Restart=on-failure
+RestartSec=5s
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

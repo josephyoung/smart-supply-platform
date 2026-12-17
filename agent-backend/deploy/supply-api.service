@@ -1,0 +1,19 @@
+[Unit]
+Description=Smart Supply API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=supply
+WorkingDirectory=/opt/agent-backend
+EnvironmentFile=/etc/supply/api.env
+ExecStartPre=/opt/agent-backend/.venv/bin/python -m app.storage.db
+ExecStart=/opt/agent-backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 2
+Restart=on-failure
+RestartSec=5s
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
