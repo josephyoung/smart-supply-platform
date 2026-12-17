@@ -267,8 +267,8 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
   <div id="dialog-body" class="dialog-body"></div>
   <div id="dialog-foot" class="dialog-foot"><button id="dialog-cancel" class="button" type="button">取消</button><button id="dialog-submit" class="button primary" type="submit"></button></div></form>
 </dialog>
-<script src="../智能供应链平台原型/markdown.js"></script>
-<script src="../智能供应链平台原型/company.js"></script>
+<script src="markdown.js"></script>
+<script src="company.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -295,10 +295,14 @@ const newsImages={
   exports:['exports','工作人员检查待出口的芯片包装'],
   mi400:['mi400','实验台上并排测试的三组加速模块']
 };
-const resolveNewsImage=path=>/^\.\.\/智能供应链平台原型\/assets\/body-[a-z0-9-]+\.webp$/.test(path)?path:null;
+// Older saved articles can still contain paths from before the prototypes were packaged separately.
+const resolveNewsImage=path=>{
+  const legacy=path.match(/^\.\.\/智能供应链平台原型\/(assets\/body-[a-z0-9-]+\.webp)$/);
+  return legacy?legacy[1]:null;
+};
 function newsImageMarkdown(id){
   const [name,alt]=newsImages[id]||['vera','服务器机柜示意图'];
-  return '!['+alt+'](../智能供应链平台原型/assets/body-'+name+'.webp)';
+  return '!['+alt+'](assets/body-'+name+'.webp)';
 }
 function makeNews([id,publishedAt,title,summary,body]){
   return {id,publishedAt,title,markdown:'## 摘要\n\n'+summary+'\n\n## 正文\n\n'+newsImageMarkdown(id)+'\n\n'+body,active:true};
