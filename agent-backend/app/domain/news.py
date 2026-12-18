@@ -3,7 +3,7 @@ import json
 import re
 
 from fastapi import HTTPException
-from pydantic import AwareDatetime, Field, HttpUrl
+from pydantic import AwareDatetime, Field, HttpUrl, model_validator
 
 from app.storage.db import Form, Text, as_json, get, lock, one
 
@@ -14,7 +14,9 @@ class Story(Form):
     title: Text
     source_id: Text
     external_id: str | None = None
-    url: HttpUrl
+    url: HttpUrl | None = Field(
+        default=None, description="仅 source_id 为 manual 且提供外部条目 ID 的手动稿可省略原文链接"
+    )
     source_name: Text
     published_at: AwareDatetime | None = None
     category_id: str | None = None
@@ -23,6 +25,12 @@ class Story(Form):
     cover: str | None = None
     alt: str = "资讯配图"
     visible: bool = False
+
+    @model_validator(mode="after")
+    def validate_origin(self):
+        if self.url is None and (self.source_id != "manual" or not (self.external_id or "").strip()):
+            raise ValueError("source_url_required")
+        return self
 
 
 def normalize(tags):
@@ -104,7 +112,7 @@ def existing(conn, source_id, external, url):
 
 def insert(conn, article, *, agent=False):
     lock(conn, "news")
-    url = str(article.url).split("#", 1)[0]
+    url = str(article.url).split("#", 1)[0] if article.url else None
     external = article.external_id or url
     row = existing(conn, article.source_id, external, url)
     if not row:
@@ -136,6 +144,9 @@ def insert(conn, article, *, agent=False):
         )
         media.record_links(conn, "news", row["id"], row["title"], paths)
         added = True
+    elif article.source_id == "manual" and not agent:
+        # 被判重的手工草稿不能成为已有资讯的来源版本。
+        return row["id"], False
     else:
         added = False
     raw = article.model_dump(mode="json")

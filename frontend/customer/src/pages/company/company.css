@@ -1,0 +1,166 @@
+.companyGrid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.companyGrid .panel > .h2,
+.companyGrid .sectionTitle {
+  margin-bottom: 14px;
+}
+.about {
+  background: linear-gradient(110deg, white, var(--soft));
+}
+.strengthList,
+.certList {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.strength {
+  min-width: 0;
+  background: #f5f9f8;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.strengthCover,
+.strengthCover .zoom {
+  aspect-ratio: 16/9;
+  width: 100%;
+}
+.strengthCover {
+  outline: 1px solid #0000001a;
+  outline-offset: -1px;
+}
+.strengthBody {
+  padding: 16px;
+}
+.strengthBody .h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+.strengthBody .rich {
+  line-height: 1.7;
+}
+.certList {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.certList .certificate {
+  position: relative;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 3px 12px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #eefaf6, #f4f7f8);
+  font-size: 13px;
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+}
+.certificate .arrow {
+  position: absolute;
+  right: 5px;
+  top: 7px;
+}
+.exhibitions .choices {
+  margin: -5px 0 10px;
+  gap: 4px;
+}
+.exhibitions .choice {
+  font-size: 13px;
+}
+.exhibitions .pill {
+  padding: 0 clamp(6px, 2.2vw, 14px);
+}
+.exhibitions .choice:not(.selected) .pill {
+  background: var(--paper);
+}
+.timeline .event {
+  display: flex;
+  position: relative;
+  width: 100%;
+  text-align: left;
+  gap: 8px;
+  padding: 5px 0 16px 22px;
+  justify-content: space-between;
+}
+.timeline .event:last-child {
+  padding-bottom: 0;
+}
+.timeline .event:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 15px;
+  height: 100%;
+  width: 2px;
+  background: #d3eee6;
+}
+.eventText {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.eventText::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 11px;
+  width: 8px;
+  height: 8px;
+  background: var(--solid);
+  box-shadow: 0 0 0 3px var(--soft);
+  border-radius: 50%;
+}
+.time {
+  font-size: 13px;
+  color: var(--accent);
+}
+.eventMeta {
+  font-size: 13px;
+  color: var(--sub);
+  margin-bottom: 12px;
+}
+@media (min-width: 850px) {
+  .companyGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .about,
+  .overview,
+  .strengths {
+    grid-column: 1/-1;
+  }
+  .strengthList {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .certList {
+    gap: 14px;
+  }
+  .certList .certificate {
+    gap: 14px;
+    padding-block: 28px;
+    font-size: 15px;
+  }
+  .overview .rich {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 32px;
+  }
+  .overview .rt-p {
+    margin: 0;
+  }
+  .overview .rich > :not(.rt-p) {
+    grid-column: 1/-1;
+  }
+}
+@media (hover: hover) {
+  .companyGrid .event:hover,
+  .companyGrid .certificate:hover {
+    color: var(--accent);
+    background: var(--soft);
+  }
+}

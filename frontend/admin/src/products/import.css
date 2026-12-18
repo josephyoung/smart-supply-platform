@@ -1,0 +1,28 @@
+.importPreview {
+  min-width: 0;
+}
+.importPreview > .spread {
+  margin-bottom: 10px;
+}
+.importValue {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 2px 7px;
+  color: var(--muted);
+  max-width: 100%;
+}
+.importPreview strong {
+  color: var(--accent);
+  font-weight: 650;
+}
+@media (max-width: 760px) {
+  .importPreview .record dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 8px;
+    min-width: 0;
+  }
+}

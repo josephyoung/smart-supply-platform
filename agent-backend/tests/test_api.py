@@ -3,7 +3,7 @@ import io
 import pytest
 from PIL import Image
 
-from app.storage.db import migrate, today
+from app.storage.db import db, migrate, today
 
 
 def read(response):
@@ -47,6 +47,39 @@ def test_catalogue(api):
     assert row["total"] == 1 and row["items"][0]["platform_price_cny"] == "150.00"
     assert read(api.get("/v1/products?stock=domestic"))["total"] == 0
     assert read(api.get("/v1/products?order=asc"))["items"][0]["sku"] == "new"
+
+
+def test_create_product_with_independent_customer_price(api):
+    url = "/admin/products"
+    product = {
+        "name": "一体机",
+        "series": "新品",
+        "active": True,
+        "owner_floor_cny": "80000.00",
+        "platform_price_cny": "98000.25",
+        "domestic": 5,
+        "overseas": 0,
+    }
+    invalid = api.post(url, json={**product, "platform_price_cny": "1.123"})
+    assert invalid.status_code == 422
+    assert read(api.get(url, params={"q": "一体机"}))["total"] == 0
+    item = read(api.post(url, json=product))
+    assert item["version"] == 1
+    assert item["owner_floor_cny"] == "80000.00"
+    assert item["platform_price_cny"] == "98000.25"
+    sku = item["sku"]
+    public = read(api.get("/v1/products/" + sku))
+    assert "owner_floor_cny" not in public
+    assert public["platform_price_cny"] == "98000.25"
+    assert public["domestic"] == 5 and public["overseas"] == 0
+    changed = read(api.patch(url + "/" + sku, json={"expected_version": 1, "owner_floor_cny": "80700"}))
+    assert changed["platform_price_cny"] == "98000.25"
+    assert (
+        api.patch(url + "/" + sku, json={"expected_version": 2, "platform_price_cny": "9"}).status_code
+        == 422
+    )
+    free = read(api.post(url, json={"name": "样机", "series": "新品", "platform_price_cny": "0"}))
+    assert free["owner_floor_cny"] is None and free["platform_price_cny"] == "0.00"
 
 
 def test_import(api):
@@ -108,6 +141,45 @@ def test_exchange(api):
     )
     assert not read(api.get("/v1/products/h100"))["starting_at"]
     assert read(api.get("/admin/runs"))["items"] == []
+
+
+def test_manual_news_without_external_link(api):
+    draft = {
+        "source_id": "manual",
+        "external_id": "local-draft-1",
+        "source_name": "本站",
+        "title": "现货入仓",
+        "markdown": "入仓记录\n\n![仓库](/assets/warehouse.webp)",
+    }
+    url = "/admin/news"
+    for invalid in [
+        {"source_id": "external"},
+        {"external_id": None},
+        {"external_id": " "},
+        {"url": "javascript:alert(1)"},
+        {"markdown": "只有文字"},
+    ]:
+        assert api.post(url, json={**draft, **invalid}).status_code == 422
+    first = read(api.post(url, json=draft))
+    assert first["added"] and first["url"] is None and not first["visible"]
+    public = f"/v1/news/{first['id']}"
+    assert api.get(public).status_code == 404
+    replay = read(api.post(url, json=draft))
+    assert not replay["added"] and replay["id"] == first["id"]
+    conflict = read(api.post(url, json={**draft, "title": "重试前修改的稿件"}))
+    assert not conflict["added"] and conflict["title"] == draft["title"]
+    with db() as conn:
+        revisions = conn.execute(
+            "SELECT payload FROM source_revision WHERE article_id=%s", (first["id"],)
+        ).fetchall()
+        assert [row["payload"]["title"] for row in revisions] == [draft["title"]]
+    second = read(api.post(url, json={**draft, "external_id": "local-draft-2", "title": "到货"}))
+    assert second["added"] and second["id"] != first["id"]
+    assert read(api.get(url))["total"] == 2
+    read(api.put(f"{url}/{first['id']}/visibility", json={"visible": True, "expected_version": 1}))
+    article = read(api.get(public))
+    assert article["url"] is None and article["source_name"] == "本站"
+    assert article["body_image"] == "/assets/warehouse.webp"
 
 
 def test_categories_and_news(api):

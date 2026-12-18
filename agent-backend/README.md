@@ -78,12 +78,12 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 
 | 验收 | 管理动作 | 接口与行为 |
 |---|---|---|
-| A01 / T01 | 搜索、创建、编辑、库存与底价 | `GET/POST /products`，`GET/PATCH /products/{sku}`，`PUT /products/{sku}/daily-quote`。支持 q 搜索。name、series 必填；地点为 domestic_location 和 overseas_location。新增后的 sku 可用于参考价下拉，按 series 分组，管理型号跳转用 sku 定位。`PUT /products/{sku}/platform-price` 单独更新当天 platform_price_cny。没有预设底价加价公式 |
+| A01 / T01 | 搜索、创建、编辑、库存与报价 | `GET/POST /products`，`GET/PATCH /products/{sku}`，`PUT /products/{sku}/daily-quote`。支持 q 搜索。name、series 必填。地点为 domestic_location 和 overseas_location。创建时默认启用，可在同一事务中保存 owner_floor_cny、platform_price_cny 及两仓库存。参考价下拉按 series 分组，使用 sku 定位。后续用 `PUT /products/{sku}/platform-price` 单独修改或撤销当日对客价。变更底价和 CSV 导入均不改变对客价 |
 | A02 / T03 | CSV 样例、粘贴、上传、确认 | `GET /quote-imports/sample`，`POST /quote-imports/preview` 传 content，`POST /quote-imports/file` 上传 UTF-8 CSV。表头 `型号,今日底价,国内仓库存,海外仓库存`，精确匹配显示名。看 changes、errors 和 can_apply。仅有效批次可 `POST /quote-imports/{ident}/apply`，原子提交，重复确认幂等，跨日或并发冲突须重新预览 |
 | A03 / T04 | 当天汇率 | `GET/PUT /fx/{day}`，day 为 YYYY-MM-DD，PUT 即采用。`GET /fx/{day}/history` 查看版本。其他币种通过 `PUT /fx/{day}/cross/{currency}` 传 usd_per_unit 和 source |
 | A04–A05 / T04–T05 | 四区录入、区域规则、历史和重采 | `GET/PATCH /products/{sku}/references`，`GET/PATCH /market-rules`，`GET /products/{sku}/references/{region}/history`，`POST /market-runs`。一批改动一个事务，详见下方 |
 | A06 / T06、T10 | 抓取、来源、任务和重试 | `GET/POST /news-sources`，`PATCH/DELETE /news-sources/{ident}`，`POST /news-runs`。来源 kind 取 search、page、rss，主动搜索需 instruction，指定页面与订阅需 https URL。`GET /runs`，`GET /runs/{ident}`，`POST /runs/{ident}/retry` 对两种任务通用 |
-| A06–A07 / T06–T07 | 资讯列表、查看、编辑、上下架 | `GET /news` 可用 category_id=all、unclassified 或真实分类 ID，visible、order=desc/asc。空时间置尾。`GET/PATCH /news/{ident}` 同时编辑 title、category_id、tags、markdown；传空数组清空标签，保存前合并未按回车的标签。`PUT /news/{ident}/visibility` 传 visible 和 expected_version。`POST /news` 为受控原始稿导入，按来源条目或地址去重 |
+| A06–A07 / T06–T07 | 资讯列表、新增、查看、编辑、上下架 | `GET /news` 支持 category_id=all、unclassified 或真实分类 ID，visible、order=desc/asc。空时间置尾。`POST /news` 手动新增或导入单篇原稿，按来源条目或地址去重。`GET/PATCH /news/{ident}` 同时编辑 title、category_id、tags、markdown。传空数组清空标签，保存前合并未按回车的标签。`PUT /news/{ident}/visibility` 传 visible 和 expected_version |
 | A08–A09 / T07 | 分类、关联数、预览、停用与删除 | `GET/POST /news-categories`，`PATCH/DELETE /news-categories/{ident}`，`GET /news-categories/preview`。total 含下架，点击后用 category_id 查列表。删除传查询参数 expected_version，有关联时另传 target_id 指定其他启用分类。迁移不改变上下架。停用分类保留旧稿，已上架的仍从「全部」可见 |
 | A10 / T08 | 企业五个板块 | `GET /company`，`GET /company/{section}`。简介和概况用 `PUT /company/{section}`。优势、资质、参展用 `POST /company/{section}/items` 和 `GET/PATCH/DELETE /company/{section}/items/{ident}`。活动另需 date、type、place。删除在查询串带 expected_version |
 | A11 / T08 | Markdown 草稿导入与预览 | `POST /markdown/import` 读取 UTF-8 .md 或 .markdown，`POST /markdown/preview` 传 markdown，优势可传 lift_cover=true。返回安全 html 和 images。导入、预览不发布 |
@@ -91,7 +91,9 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 
 ## 参考价和资讯实操
 
-初次迁移只写入十个可编辑的型号、四个初始分类、四条空区域规则、一个启用的行业搜索来源和企业单文空记录。没有样例库存、报价、汇率、新闻或企业资质。库存跨日保留，底价、对客价和汇率按业务日读取。经营端还未给出底价与客户价的映射，须显式提供对客价。
+初次迁移只写入十个可编辑的型号、四个初始分类、四条空区域规则、一个启用的行业搜索来源和企业单文空记录。没有样例库存、报价、汇率、新闻或企业资质。库存跨日保留，底价、对客价和汇率按业务日读取。对客价须显式提供。
+
+升级时执行 `python -m app.storage.db` 应用 [003_manual_news.sql](migrations/003_manual_news.sql)。手动稿使用 `source_id=manual`，每篇生成唯一的 `external_id`，同一稿件重试复用该 ID。仅此类稿件可省略原文链接，读取时 `url` 可为 null。原有地址唯一约束保留。管理表单默认保存下架稿，确认上架后客户才可阅读。参见[接口 32](../docs/frontend-api-guide.md#api-32)。
 
 1. 读 `GET /admin/fx/{day}`，首次可用 `{"expected_version":0,"rate":"7.1200"}` PUT 同一路径。改变汇率仅重算，不联网。USD 原价乘采用汇率得到 CNY，CNY 原价反向除，其他原币先按有来源的交叉汇率换美元。缺率时保留原币，缺少的列留空。
 2. 读 `GET /admin/products/h100/references`。四区键依次是 `CN_MAINLAND`、`NORTH_AMERICA`、`EUROPE`、`APAC_EX_CN`。例如首次 PATCH 同一路径传 `{"changes":{"NORTH_AMERICA":{"expected_version":0,"value":"23900.00"}}}`。以 7.1200 换算应得 170168.00。省略区域保留原值。原值回填保留自动模式，显式 `mode=manual` 可锁定同额。清空已有值传 value 为 null，也可传 `mode=clear`。放弃人工优先时传 `{"changes":{"NORTH_AMERICA":{"expected_version":1,"mode":"auto"}}}`。

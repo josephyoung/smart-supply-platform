@@ -52,6 +52,7 @@ class Product(Form):
     image: str | None = None
     active: bool = True
     owner_floor_cny: Money | None = None
+    platform_price_cny: Money | None = None
     domestic: Count | None = None
     overseas: Count | None = None
     domestic_location: Text | None = None
@@ -135,11 +136,13 @@ def persist(conn, item, creating):
             updated=now() WHERE sku=%s""",
             values,
         )
-    if item.owner_floor_cny is not None:
+    # 仅新建时一并写入对客价。之后改资料、底价或导入库存都不能覆盖它。
+    initial_price = item.platform_price_cny if creating else None
+    if item.owner_floor_cny is not None or initial_price is not None:
         conn.execute(
-            """INSERT INTO daily(sku,day,floor) VALUES(%s,%s,%s)
+            """INSERT INTO daily(sku,day,floor,retail) VALUES(%s,%s,%s,%s)
             ON CONFLICT(sku,day) DO UPDATE SET floor=excluded.floor""",
-            (item.sku, today(), item.owner_floor_cny),
+            (item.sku, today(), item.owner_floor_cny, initial_price),
         )
     media.record_links(conn, "product", item.sku, item.name, [image])
     return show(product(conn, item.sku), True)
