@@ -3370,7 +3370,14 @@
             "title": "Source Name"
           },
           "url": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Url"
           },
           "published_at": {
@@ -4320,7 +4327,14 @@
             "title": "Source Name"
           },
           "url": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Url"
           },
           "published_at": {
@@ -4599,7 +4613,14 @@
             "title": "Source Name"
           },
           "url": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Url"
           },
           "published_at": {
@@ -5007,7 +5028,14 @@
             "title": "Source Name"
           },
           "url": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Url"
           },
           "published_at": {
@@ -5937,6 +5965,21 @@
               }
             ],
             "title": "Owner Floor Cny"
+          },
+          "platform_price_cny": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Price Cny"
           },
           "domestic": {
             "anyOf": [
@@ -6901,11 +6944,19 @@
             "title": "External Id"
           },
           "url": {
-            "type": "string",
-            "maxLength": 2083,
-            "minLength": 1,
-            "format": "uri",
-            "title": "Url"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2083,
+                "minLength": 1,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "仅 source_id 为 manual 且提供外部条目 ID 的手动稿可省略原文链接"
           },
           "source_name": {
             "type": "string",
@@ -6976,7 +7027,6 @@
         "required": [
           "title",
           "source_id",
-          "url",
           "source_name",
           "markdown"
         ],
@@ -7042,7 +7092,14 @@
             "title": "Source Name"
           },
           "url": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Url"
           },
           "published_at": {

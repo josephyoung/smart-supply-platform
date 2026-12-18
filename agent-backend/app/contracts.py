@@ -237,7 +237,7 @@ class Summary(BaseModel):
     category_name: str
     tags: list[str]
     source_name: str
-    url: str
+    url: str | None
     published_at: datetime | None
     alt: str | None
     summary: str

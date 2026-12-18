@@ -1,0 +1,43 @@
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 26px 20px;
+  background: linear-gradient(110deg, white, var(--soft));
+  border-radius: var(--radius);
+}
+.profile .h1 {
+  font-size: 21px;
+}
+.avatar,
+.shortcutIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.avatar {
+  background: var(--solid);
+  border-radius: 50%;
+  width: 60px;
+  height: 60px;
+}
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 22px -8px 6px;
+}
+.shortcutIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--soft);
+}
+.shortcuts .shortcut {
+  flex-direction: column;
+  gap: 8px;
+  font-size: clamp(12px, 3.45vw, 14px);
+}
+.notice {
+  text-align: center;
+  padding: 25px 0;
+}
