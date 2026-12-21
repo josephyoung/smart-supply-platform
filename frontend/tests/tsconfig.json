@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node","@tarojs/taro"] },
+  "include": ["./", "../playwright.config.ts", "../customer/src/env.d.ts"]
+}

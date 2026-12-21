@@ -1,6 +1,6 @@
 # 智能供应链平台 · 前端接口文档
 
-**API 1.0.0**　·　2026-12-17　·　客户 H5 / 小程序 / 企微调用方　·　货主 Web 管理端
+**API 1.0.0**　·　2026-12-18　·　客户 H5 / 小程序 / 企微调用方　·　货主 Web 管理端
 
 [页面与接口索引](#index)　·　[请求约定](#connect)　·　[页面联动](#flows)　·　[状态与异常](#errors)　·　[联调验收](#acceptance)　·　[下载 OpenAPI](../agent-backend/openapi.json)　·　[本地启动](../agent-backend/README.md)
 
@@ -62,7 +62,7 @@ const label = rows[0]?.platform_price_cny ?? '暂无平台报价'
 |---|---|---|
 | 型号、系列、规格、简介、产品图 | sku、name、series、specs、intro、unit、image | POST /admin/products 或 PATCH /admin/products/{sku} |
 | 国内和海外数量与地点 | domestic、overseas、domestic_location、overseas_location | 商品编辑或 PUT /admin/products/{sku}/daily-quote。CSV 只更新数量与底价 |
-| 今日平台价 | platform_price_cny | PUT /admin/products/{sku}/platform-price。缺价显示「暂无平台报价」 |
+| 今日平台价 | platform_price_cny | POST /admin/products 新增时可选填，后续通过 PUT /admin/products/{sku}/platform-price 修改或撤销。缺价显示「暂无平台报价」 |
 | 管理员专用的底价 | owner_floor_cny | 商品编辑、当日报价或导入。客户接口剔除此字段。底价和平台价按日独立维护，未配置自动加价 |
 | 最低全球参考价 | global_reference_min_usd、reference_count、starting_at | 由后端按有效区域计算。0 个显示「暂无」，1 个显示金额，多于 1 个按 starting_at 显示「起」 |
 
@@ -77,7 +77,7 @@ H200 SXM,110000.00,0,
 ```
 
 1. 上传到 `/admin/quote-imports/file` 或把文本提交到 `/admin/quote-imports/preview`。切换成编辑后的文本时，使用新的预览结果。
-2. 按 changes 数组展示每行的 line、name、before 和 after。errors 是带行号的错误。存在任意坏行时禁止整批应用，即使有部分有效行。
+2. 按 changes 数组的 line 和 name 定位型号。将 before（当前值）和 after（导入后）按今日底价（CNY）、国内仓库存、海外仓库存逐项对照。相同值标注「不变」，null 显示「暂无」，0 保留为 0。对客价保持不变。errors 是带行号的错误。存在任意坏行时禁止整批应用。
 3. 只有 can_apply=true 且有 id 才允许确认。应用后按 count 提示成功数并刷新商品。网络中断可复用同一批次 ID。发生版本冲突或过期则必须重新预览。
 
 ### 2.2　汇率、全球参考价与抓取规则
@@ -139,6 +139,8 @@ H200 SXM,110000.00,0,
 | 失败或取消 | state、result.reason | agent_timeout 为超时，rate_limited 为限流，missing_model_configuration 为模型配置缺失，configuration_changed 表示配置已变化。不同任务分别显示，避免抹掉部分成功结果 |
 
 ### 2.4　资讯、标签、分类与图片
+
+管理端「新增资讯」调用[接口 32](#api-32)，无需采集来源。手动稿默认来源为「本站」，发布时间使用北京时间，原创稿可省略链接。保存后默认下架，确认上架后客户可见。客户和管理端读取文章时，`url=null` 的来源按纯文本展示。
 
 1. 列表默认最新优先。管理筛选的「全部」可传 all，待分类传 unclassified，实际文章的待分类值为 `category_id=null`。已停用分类可保留原归属，选择新分类仅显示启用项。分类预览与客户分类栏共用查询。
 2. 获取稿件后用 original_markdown 回填存储原文，检查展示版 markdown 是否补了旧稿缺图。用 `## 摘要`、`## 正文` 组织同一份原文，摘要从同版派生。标题、主分类、标签和 Markdown 一次保存。正文要有文字和至少一张可用的已保存图片。
@@ -305,6 +307,8 @@ async function uploadImage(file) {
 | 8 | 企业优势写入两图，上传图同时供简介和草稿复用 | 首图只显示一次。任一已保存引用或提交草稿仍在时拒绝删除 |
 | 9 | 去掉管理认证，重开客户页面和五个占位服务 | 管理请求 401，客户可读取公开资料，五个入口只显示提示 |
 
+**补充验收**　在新增型号时一次提交今日底价、对客价和库存，核对只发起一次写入，客户看不到底价。手动新增一篇无外链图文，保存后客户直链返回 404，上架后可以阅读。再对带链接的稿件验证断网重试和重复链接保护。
+
 <a id="index"></a>
 
 ## 5　接口索引
@@ -376,7 +380,7 @@ async function uploadImage(file) {
 | 编号 | 操作 | 方法与路径 | 成功 |
 |---|---|---|---|
 | 31 | [已抓取资讯列表](#api-31) | `GET /admin/news` | 200 |
-| 32 | [受控导入单篇资讯](#api-32) | `POST /admin/news` | 200 |
+| 32 | [手动新增与单篇资讯导入](#api-32) | `POST /admin/news` | 200 |
 | 33 | [查看与编辑回填](#api-33) | `GET /admin/news/{ident}` | 200 |
 | 34 | [编辑资讯](#api-34) | `PATCH /admin/news/{ident}` | 200 |
 | 35 | [上架与下架](#api-35) | `PUT /admin/news/{ident}/visibility` | 200 |
@@ -1205,6 +1209,8 @@ Authorization: Bearer <管理令牌>
 
 name 和 series 去两端空白后必填，型号名禁止英文逗号，忽略大小写查重。sku 可省略自动生成，自定义仅字母、数字、下划线和短横线，最长 80。新建后用返回的 sku 定位。
 
+新增表单固定传 `active=true`。可随型号一次提交今日底价、对客价和两仓库存，任一字段校验失败都不会创建型号。两种价格独立选填，均以人民币计价。已有型号通过[接口 17](#api-17)单独调整或撤销对客价。
+
 | 位置 | 参数 | 类型或枚举 | 必填性 | 用途与限制 |
 |---|---|---|---|---|
 | JSON | `sku` | string | 选填 | 稳定商品编码，`^[A-Za-z0-9_-]{1,80}$` |
@@ -1216,6 +1222,7 @@ name 和 series 去两端空白后必填，型号名禁止英文逗号，忽略�
 | JSON | `image` | string | 选填 | 已保存的商品图片路径 |
 | JSON | `active` | boolean | 选填 | 是否启用该商品，默认 `true` |
 | JSON | `owner_floor_cny` | number 或 string | 选填 | 人民币底价，非负，至多两位小数，≥ 0 |
+| JSON | `platform_price_cny` | number 或 string | 选填 | 当日人民币对客价，非负，至多两位小数。省略或传 null 时暂无平台报价 |
 | JSON | `domestic` | integer | 选填 | 国内仓数量，0–2147483647 |
 | JSON | `overseas` | integer | 选填 | 海外仓数量，0–2147483647 |
 | JSON | `domestic_location` | string | 选填 | 国内仓地点，1–300 字符 |
@@ -1232,6 +1239,9 @@ Content-Type: application/json
   "name": "H100 SXM 示例款",
   "series": "Hopper",
   "unit": "台",
+  "active": true,
+  "owner_floor_cny": "83000.00",
+  "platform_price_cny": "98900.05",
   "specs": {
     "显存": "80 GB"
   },
@@ -1260,8 +1270,8 @@ Content-Type: application/json
   "overseas_location": null,
   "version": 1,
   "updated": "2026-12-17T11:30:06.811838+08:00",
-  "platform_price_cny": null,
-  "owner_floor_cny": null
+  "platform_price_cny": "98900.05",
+  "owner_floor_cny": "83000.00"
 }
 ```
 
@@ -2416,18 +2426,20 @@ Authorization: Bearer <管理令牌>
 
 <a id="api-32"></a>
 
-### 32　受控导入单篇资讯
+### 32　手动新增与单篇资讯导入
 
 `POST /admin/news`　管理鉴权
 
-供已有原始稿导入。正常「抓取资讯」按钮用 POST /admin/news-runs。按来源条目或原始 URL 去重，added=false 表示已存在，保留已有人工编辑和展示状态。
+「新增资讯」与原始稿导入共用该接口。「抓取资讯」继续用 POST /admin/news-runs。按来源及条目标识或去掉片段的原始 URL 查重。added=false 表示已存在，保留已有人工编辑和展示状态。
+
+手动新增时固定传 `source_id="manual"`、`visible=false`，每次打开新增表单生成一个独立的 `external_id`。同一表单遇到响应丢失时复用该 ID。只有本次原样重试并确认对应已保存的原稿，才可按保存成功处理。其他重复项提示已有标题并保留输入。使用[上下架接口](#api-35)控制展示。
 
 | 位置 | 参数 | 类型或枚举 | 必填性 | 用途与限制 |
 |---|---|---|---|---|
 | JSON | `title` | string | 必填 | 标题，1–300 字符 |
 | JSON | `source_id` | string | 必填 | 来源配置或导入来源标识，1–300 字符 |
-| JSON | `external_id` | string | 选填 | 原始条目 ID，缺省使用 URL |
-| JSON | `url` | uri | 必填 | 来源地址，1–2083 字符 |
+| JSON | `external_id` | string | 条件必填 | 来源条目 ID。无 URL 时必填且不可为空白，有 URL 时缺省使用 URL |
+| JSON | `url` | uri 或 null | 条件必填 | HTTP 或 HTTPS 地址，1–2083 字符。仅带有效 external_id 的 manual 手动稿可留空 |
 | JSON | `source_name` | string | 必填 | 原始发布方名称，1–300 字符 |
 | JSON | `published_at` | date-time | 选填 | 发布时间，需带时区 |
 | JSON | `category_id` | string | 选填 | 主分类 ID |
@@ -2442,6 +2454,24 @@ POST /admin/news HTTP/1.1
 Authorization: Bearer <管理令牌>
 Content-Type: application/json
 ```
+
+**手动新增原创稿**
+
+```json
+{
+  "source_id": "manual",
+  "external_id": "25134923-5538-42c0-bac7-96675c6cbb63",
+  "source_name": "本站",
+  "url": null,
+  "published_at": "2026-12-18T14:25:00+08:00",
+  "visible": false,
+  "title": "本周现货到仓",
+  "tags": ["仓库", "GPU"],
+  "markdown": "## 摘要\n\n国内备货更新\n\n## 正文\n\n仓库现货一览\n\n![仓库](/assets/warehouse.webp)"
+}
+```
+
+**导入带链接的原稿**
 
 ```json
 {
@@ -4070,7 +4100,7 @@ GET /health/ready HTTP/1.1
 ```json
 {
   "status": "ready",
-  "revision": "002_catalogue.sql"
+  "revision": "003_manual_news.sql"
 }
 ```
 

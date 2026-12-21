@@ -1,0 +1,37 @@
+.board {
+  padding: 4px 18px;
+}
+.chapter {
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.chapter + .chapter {
+  border-top: 1px solid var(--rule);
+}
+.chapter .markdown img {
+  max-width: min(280px, 100%);
+  margin-left: 0;
+}
+.companyRow {
+  padding: 6px 0 6px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.companyRow + .companyRow {
+  border-top: 1px solid var(--subtle);
+}
+.companyRow strong {
+  font-weight: 550;
+}
+@media (max-width: 760px) {
+  .companyRow {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+    gap: 0;
+  }
+  .board {
+    padding: 4px 14px;
+  }
+}

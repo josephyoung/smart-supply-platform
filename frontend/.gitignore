@@ -1,0 +1,10 @@
+dist/
+.env.local
+.env.*.local
+test-results/
+playwright-report/
+.swc/
+*.tsbuildinfo
+*.log
+.temp/
+*.private.config.json

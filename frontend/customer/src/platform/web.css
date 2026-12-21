@@ -1,0 +1,10 @@
+body {
+  margin: 0;
+  background: #f4f7f7;
+  -webkit-font-smoothing: antialiased;
+}
+.web *,
+.web *::before,
+.web *::after {
+  box-sizing: border-box;
+}
