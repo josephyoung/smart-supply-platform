@@ -15,7 +15,7 @@
 | 访问场景 | 接入方式 |
 |---|---|
 | 客户端 | `/v1/*`、`/media/{ident}`、`/assets/*` 匿名读取。企微机器人可调用同一套只读接口。真实群消息发送由外部项目负责 |
-| 管理端 | 所有 `/admin/*` 需要 `Authorization: Bearer <管理令牌>`。本服务未提供登录、用户角色、刷新令牌接口。网页经已验证管理员身份的同源服务端网关转发，由网关注入令牌。禁止把长期密钥构建到前端、发给客户或放进 URL |
+| 管理端 | 当前 FastAPI 1.0.0 的 `/admin/*` 仍使用 Bearer，后文令牌示例仅适用于直接调用现有 API。管理网页使用同源 Cookie，正式鉴权待后端按[登录对接说明](admin-auth.md)实现。开发使用 mock，禁止把长期令牌写入网页或 URL |
 | 浏览器与真机 | 后端没有开放跨域中间件。开发可配置同源代理，生产用 HTTPS 网关。真机中的 127.0.0.1 指真机自身，需使用测试域名。转发业务路径及图片路径，注意后端 `/assets/` 与前端静态资源目录重名 |
 | 资源 URL | 图片路径以 API 服务源为基准。若网关增加路径前缀，使用明确的图片基址映射 `/media/` 和 `/assets/`，包括渲染后 HTML 内的 img。内置图片由静态挂载提供，不额外计入 OpenAPI |
 | 请求 | JSON 使用 UTF-8 与 `Content-Type: application/json`。multipart 表单的文件字段统一叫 `file`，交给浏览器生成 boundary。无请求体时省略 body。查询串用 URLSearchParams 编码中文，路径段逐段编码 |
@@ -26,16 +26,20 @@
 
 ### 可以直接放入同源开发环境的调用示例
 
-示例假设管理网关已处理身份与请求防护。`api` 仅用于 JSON 响应，图片可直接绑定到 img。生产环境请把实际会话、CSRF 和错误提示接入既有网关。
+以下 `api` 用于 JSON 响应。管理网页首先调用 `GET /session` 检查登录状态，具体请求、退出和错误处理见[管理后台登录鉴权对接说明](admin-auth.md)。图片可直接绑定到 img。
 
 ```js
 async function api(path, { method = 'GET', body, signal } = {}) {
   const form = body instanceof FormData
   const res = await fetch(path, {
     method, signal, credentials: 'same-origin',
-    headers: body === undefined || form ? {} : { 'Content-Type': 'application/json' },
+    headers: {
+      ...(path.startsWith('/admin/') || path === '/session' ? { 'X-Requested-With': 'SupplyConsole' } : {}),
+      ...(body === undefined || form ? {} : { 'Content-Type': 'application/json' })
+    },
     body: body === undefined || form ? body : JSON.stringify(body)
   })
+  if (res.status === 204) return
   const data = await res.json().catch(() => ({ detail: 'invalid_response' }))
   if (!res.ok) {
     throw Object.assign(new Error('请求失败 ' + res.status), {
@@ -180,7 +184,7 @@ async function uploadImage(file) {
 
 | HTTP | 代码或字段 | 前端动作 |
 |---|---|---|
-| 401 | admin_required | 检查管理会话或网关注入，停止重试。不得回退成客户权限写入 |
+| 401 | admin_required | 停止管理请求并重新登录。不得回退成客户权限写入 |
 | 404 | record_not_found / unknown_or_inactive_product | 清理已失效详情或 SKU 选择，重新读取列表 |
 | 409 | stale_version / preview_expired | 保留输入，刷新并比较最新版本，CSV 重新预览 |
 | 409 | conflict | 检查型号或分类名称重复等数据库约束，不自动提交覆盖 |

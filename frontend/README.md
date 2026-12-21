@@ -24,11 +24,11 @@ cp .env.example .env.local
 | 变量 | 用途 |
 | --- | --- |
 | `SUPPLY_API` | 两个 Web 开发代理的上游，默认 `http://127.0.0.1:8010`。填写可信服务地址 |
-| `SUPPLY_ADMIN_TOKEN` | 与本地 API 一致的开发令牌。仅管理开发服务器读取，缺失时后台会收到 401。请勿放进 `VITE_*` 或 `TARO_APP_*` |
+| `SUPPLY_MOCK_AUTH` | 设为 `true` 时管理开发代理指向本地 8012。未设置或为 `false` 时直连 `SUPPLY_API`。仅用于开发 |
 | `WEAPP_API_ORIGIN` | 独立小程序的公开 API 和图片源。未填时指向本地 8010 端口。真机填可访问的 HTTPS 服务源，不带路径 |
 | `WEAPP_APP_ID` | 微信 AppID。本地开发包默认 `touristappid`，正式调试时填已授权的测试 AppID |
 
-分别在两个终端运行 `npm run dev:h5`、`npm run dev:admin`。两者只监听回环地址。开发代理检查来源，管理请求还需携带 `X-Requested-With: SupplyConsole`。长期管理令牌由服务端注入，前端不保存。H5 使用哈希路由，支持 `/#/pages/product/index?sku=h100` 等直达链接。管理四个入口为 `/console/#products`、`#rates`、`#news` 和 `#company`。
+当前 FastAPI 尚未实现会话接口，先按[登录对接说明](../docs/admin-auth.md#本地-mock-与切换)启动 Python mock。分别在两个终端运行 `npm run dev:h5`、`npm run dev:admin`。两者只监听回环地址。开发代理检查来源，管理请求还需携带 `X-Requested-With: SupplyConsole`。浏览器通过同源 Cookie 携带会话。H5 使用哈希路由，支持 `/#/pages/product/index?sku=h100` 等直达链接。管理四个入口为 `/console/#products`、`#rates`、`#news` 和 `#company`。
 
 升级已有环境时，先在 `agent-backend/` 配好 `SUPPLY_DSN`，使用后端虚拟环境执行 `python -m app.storage.db` 并启动新版 API。确认 `/health/ready` 已应用 [003_manual_news.sql](../agent-backend/migrations/003_manual_news.sql)。该迁移允许原创稿省略外链，已有外链仍按地址去重。
 
@@ -49,23 +49,24 @@ python3 scripts/package.py
 
 打包脚本使用 Python 3.12 标准库，Windows 可用 `python scripts/package.py`。包内直接以入口文件为根，排除本机调试配置和源映射。`dist/` 会生成 `customer-h5.zip`、`customer-weapp.zip`、`admin-web.zip` 与 `SHA256SUMS`。可在该目录执行 `shasum -a 256 -c SHA256SUMS`。源码、锁文件及脚本随仓库交付，构建目录和本机配置由 Git 忽略。
 
+在 `frontend/` 运行 `node tests/login.mjs` 可单独验证开发代理的账号密码登录、会话过期与退出。需要后端 Python 虚拟环境、Chrome 和空闲端口 18924，业务数据使用临时上游，无需数据库。
+
 ### 独立测试库回归
 
 1. 按后端手册安装 `agent-backend/.venv`，为集成测试准备独立 PostgreSQL 数据库，库名须以 `_test` 结尾，测试用户需创建 schema 的权限。无需启动开发代理，测试进程会在回环地址启动隔离站点。
 2. 完成 `npm run verify` 后，在终端设置 `SUPPLY_TEST_DSN`，例如 `export SUPPLY_TEST_DSN='host=127.0.0.1 port=5432 dbname=agent_supply_test user=supply'`。Windows 可在运行过 `dev.ps1` 的终端中切换到本目录。数据库口令通过受保护环境或 pgpass 提供。
 3. 有 Chrome 时直接运行 `npm run test:e2e`。无 Chrome 时可执行 `npx playwright install chromium`，将 `PW_CHANNEL` 设为 `chromium`。验证第二种引擎可执行 `npx playwright install webkit` 后运行 `PW_BROWSER=webkit npm run test:e2e`。端口默认 18920，可设置 `SUPPLY_E2E_PORT`。可通过 `SUPPLY_PYTHON` 指定后端 Python 解释器。
-4. [测试站点](tests/serve.py) 每次运行独立创建、迁移和删除随机 schema，后台令牌在进程内临时生成。仅替换 worker 的外部检索和模型结果，运行实际 FastAPI、PostgreSQL、任务领取、版本检查、去重及发布流程。`agent_timeout` 是重试场景刻意触发的失败。不要将测试站点用于部署。
-5. Linux 或 macOS 安装 Nginx（含 ssl、auth_request 模块）、OpenSSL 和 Python 后，可在打包后执行 `python3 tests/gateway.py`。它使用临时证书和受控上游验证 HTTPS 网关、管理鉴权、静态文件和 DELETE 请求体，不修改系统 Nginx 配置。
+4. [测试站点](tests/serve.py) 每次运行独立创建、迁移和删除随机 schema，后台令牌在进程内临时生成。使用预登录测试会话，替换 worker 的外部检索和模型结果，运行实际 FastAPI、PostgreSQL、任务领取、版本检查、去重及发布流程。`agent_timeout` 是重试场景刻意触发的失败。不要将测试站点用于部署。
+5. Linux 或 macOS 安装 Nginx（含 ssl 模块）和 OpenSSL 后，可在打包后执行 `../agent-backend/.venv/bin/python tests/gateway.py`。它使用临时证书和受控上游验证 HTTPS 网关、管理鉴权、静态文件和 DELETE 请求体，不修改系统 Nginx 配置。
 
 ## Web 部署
 
 将 H5 包解压至站点根目录，将后台包解压至根目录下的 `console/`。浏览器依赖同源 API 与静态资源，请通过 Web 服务访问。两端使用哈希路由，页面入口分别为 `/`、`/console/`，资源分别在 `/static/`、`/console/static/`。后端保留 `/assets/` 和 `/media/`。切换版本时同时替换入口和对应静态资源，并保留上一版用于回退。
 
-[网关示例](deploy/locations.conf) 放在站点目录以外。以下配置中的域名、证书路径、静态目录、API 和会话上游需替换成实际环境。生产站点应只接受配置的域名。Nginx 的 `http` 上下文需加载标准 `mime.types`。
+[网关示例](deploy/locations.conf) 放在站点目录以外。以下配置中的域名、证书路径、静态目录、API 上游需替换成实际环境。生产站点应只接受配置的域名。Nginx 的 `http` 上下文需加载标准 `mime.types`。
 
 ```nginx
 upstream supply_api { server 127.0.0.1:8010; }
-upstream supply_session { server 127.0.0.1:8011; }
 
 server {
     listen 443 ssl;
@@ -78,8 +79,15 @@ server {
 }
 ```
 
-- 现有管理网关负责登录、管理员权限、会话 Cookie 和 CSRF 防护。示例约定其内部 `/verify` 在授权通过时返回 2xx 和仅提供给 Nginx 子请求的 `X-Supply-Authorization: Bearer <服务端令牌>`。未登录返回 401，权限不足返回 403。该服务需要由部署环境提供，仓库的 FastAPI 只校验管理令牌。可将示例替换为现有网关的等价规则。
-- 公开 API、健康检查和图片请求去除管理凭据。管理代理验证来源及自定义头，覆盖浏览器 Authorization，保留查询串、上传内容和 DELETE 请求体。会话过期后后台停止请求，在网关恢复登录后点击“恢复会话”。503 期间暂停保存，恢复后检查版本再提交。
+### 测试站登录
+
+后端完成鉴权前，测试服务器可按[独立测试部署说明](deploy/test/README.md)配置账号密码。运行 `python3 scripts/package-test.py` 生成测试包，支持共享站点 `/supply/console/` 和独立站点 `/console/`。正式静态包不含 mock。
+
+### 管理员登录
+
+[管理后台登录鉴权对接说明](../docs/admin-auth.md)列出了三个会话操作、后端实现建议、mock 启动方式和验收清单。**正式部署前需要 agent-backend 实现会话接口及管理鉴权**。Nginx 将 `/session` 和 `/admin/*` 转发至同一个 API，透传 Cookie、清除外部 Authorization。静态站点无需 Node.js 会话服务。
+
+- 公开 API、健康检查和图片请求去除管理凭据。管理代理验证来源及自定义头，保留查询串、上传内容和 DELETE 请求体。会话失效后重新登录会返回原栏目，未保存的编辑内容会丢失。
 - 上线前执行 `nginx -t`，检查 `/health/ready`、匿名行情、图片和管理会话。采集另需可用 worker 与外部模型配置。手动新增资讯直接写入管理接口，无需启动采集任务。
 
 ## 微信小程序导入与调试

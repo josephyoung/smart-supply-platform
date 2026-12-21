@@ -78,6 +78,13 @@ def serve():
     app.mount("/", StaticFiles(directory=FRONT / "customer/dist/h5", html=True))
 
     async def gateway(scope, receive, send):
+        # 业务回归使用已登录的测试网关。登录契约独立由 login.mjs 和 gateway.py 覆盖。
+        if scope["type"] == "http" and scope["path"] == "/session":
+            from starlette.responses import JSONResponse, Response
+
+            if scope["method"] == "GET":
+                return await JSONResponse({"username": "test"})(scope, receive, send)
+            return await Response(status_code=204)(scope, receive, send)
         if scope["type"] == "http" and scope["path"].startswith("/admin/"):
             headers = {k: v for k, v in scope["headers"] if k != b"authorization"}
             if (

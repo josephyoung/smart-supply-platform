@@ -8,3 +8,5 @@ playwright-report/
 *.log
 .temp/
 *.private.config.json
+
+dist-test/

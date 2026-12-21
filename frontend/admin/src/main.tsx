@@ -15,6 +15,7 @@ import ActionButton from './ActionButton'
 import { SessionWarning } from './SessionWarning'
 import { explain } from './errors'
 import './style.css'
+import { Login, AccountMenu, SessionGate } from './Login'
 
 const Products = lazy(() => import('./products/Products'))
 const Rates = lazy(() => import('./rates/Rates'))
@@ -31,6 +32,11 @@ function route(): Menu {
   const name = window.location.hash.substring(1)
   return Object.hasOwn(pages, name) ? (name as Menu) : 'products'
 }
+function AuthenticatedConsole() {
+  const session = useSyncExternalStore(listen, access)
+  return session === 'expired' ? <Login expired /> : <Console />
+}
+
 function Console() {
   const [page, setPage] = useState(route)
   const [sku, setSku] = useState('')
@@ -93,6 +99,7 @@ function Console() {
             )
           })}
         </nav>
+        <AccountMenu />
       </aside>
       <main>
         <div className="workspace">
@@ -184,7 +191,9 @@ createRoot(document.getElementById('root')!).render(
     }}
   >
     <App>
-      <Console />
+      <SessionGate>
+        <AuthenticatedConsole />
+      </SessionGate>
     </App>
   </ConfigProvider>,
 )

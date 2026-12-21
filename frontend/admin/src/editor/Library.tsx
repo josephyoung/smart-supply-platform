@@ -1,3 +1,4 @@
+import { mediaUrl } from '../paths'
 import { useState } from 'react'
 import { Alert, App, Button, Image } from 'antd'
 import { sections, beijing } from '../../../shared/format'
@@ -31,7 +32,7 @@ export default function Library({ draft, select, close }: Props) {
           {!data.items.length && <p className="quiet">暂无已上传的图片</p>}
           {data.items.map((item) => (
             <div className="assetRow" key={item.id}>
-              <Image src={item.thumbnail} alt={item.name} width={62} height={46} />
+              <Image src={mediaUrl(item.thumbnail)} alt={item.name} width={62} height={46} />
               <div>
                 {item.name}
                 <div className="quiet">

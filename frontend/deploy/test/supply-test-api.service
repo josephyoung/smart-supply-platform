@@ -1,0 +1,18 @@
+[Unit]
+Description=Smart Supply test API with mock login
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=supply
+WorkingDirectory=/opt/agent-backend
+EnvironmentFile=/etc/supply/test-auth.env
+ExecStart=/opt/agent-backend/.venv/bin/python /opt/supply-test/start.py
+Restart=on-failure
+RestartSec=5s
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

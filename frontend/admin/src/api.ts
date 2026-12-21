@@ -1,3 +1,4 @@
+import { apiPrefix } from './paths'
 import { ApiError, readResponse, requireReady, urlFor } from '../../shared/http'
 import type { Models, Operation, Output, ParametersFor, Path, RequestBody } from '../../shared/http'
 import type { Scope } from '../../shared/resource'
@@ -32,7 +33,7 @@ async function request<T>(method: Method, url: string, body?: unknown, scope?: S
     const headers = new Headers({ 'X-Requested-With': 'SupplyConsole', Accept: 'application/json' })
     const json = body !== undefined && !(body instanceof FormData)
     if (json) headers.set('Content-Type', 'application/json')
-    const res = await fetch(url, {
+    const res = await fetch(apiPrefix + url, {
       method: method.toUpperCase(),
       credentials: 'same-origin',
       cache: 'no-store',
