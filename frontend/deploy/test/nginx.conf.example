@@ -1,0 +1,13 @@
+# 在测试机 nginx 的 http 块内加载，替换域名、证书和文件目录。
+# 与正式站分开部署。不要同时定义两个 supply_api 上游。
+upstream supply_api { server 127.0.0.1:8012; }
+
+server {
+    listen 443 ssl;
+    server_name supply-test.example.invalid;
+    ssl_certificate /etc/nginx/certs/supply-test.crt;
+    ssl_certificate_key /etc/nginx/certs/supply-test.key;
+    root /srv/supply/www;
+    index index.html;
+    include /opt/supply-test/locations.conf;
+}

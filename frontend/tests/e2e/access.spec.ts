@@ -16,10 +16,8 @@ test('撤掉网关认证阻止管理请求，公开客户页面可访问，五�
     if (new URL(r.url()).pathname.startsWith('/admin/')) calls.push(r.status())
   })
   await page.goto('/console/')
-  await expect(page.getByText(/已停止管理请求/)).toBeVisible()
-  expect(calls).toEqual([401])
-  await page.getByRole('link', { name: '企业看板' }).click()
-  await expect(page.locator('.board').getByText(/管理会话已失效/)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('登录已过期，请重新登录')
+  await expect(page.getByRole('navigation')).toHaveCount(0)
   expect(calls).toEqual([401])
   const customer = await context.newPage()
   const urls: string[] = []
@@ -49,12 +47,12 @@ test('撤掉网关认证阻止管理请求，公开客户页面可访问，五�
   }
   expect(urls.length).toBe(count)
   expect(urls.some((url) => url.startsWith('/admin/'))).toBe(false)
-  await page.getByRole('button', { name: '恢复会话' }).click()
-  await expect.poll(() => calls.slice()).toEqual([401, 401])
   authorized = true
-  await page.getByRole('button', { name: '恢复会话' }).click()
-  await expect(page.getByRole('button', { name: '编辑企业简介' })).toBeVisible()
-  expect(calls.slice(2)).toEqual([200, 200])
+  await page.fill('#username', 'test')
+  await page.fill('#password', 'test')
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByRole('button', { name: '新增型号' })).toBeVisible()
+  await expect.poll(() => calls.slice()).toEqual([401, 200])
 })
 
 test('编辑遇到 503 暂停写入，弹窗内恢复并保留草稿', async ({ page }) => {

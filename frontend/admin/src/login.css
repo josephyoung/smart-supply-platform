@@ -1,0 +1,87 @@
+.login {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 32px 20px;
+  background: radial-gradient(ellipse at top, #e2ebff, transparent 75%), #f5f7fc;
+}
+.login::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: center/cover url('./circuit.svg');
+  opacity: 0.32;
+}
+.login form {
+  position: relative;
+  width: min(100%, 420px);
+  min-width: 0;
+  background: white;
+  border-radius: 18px;
+  padding: 40px 42px 44px;
+  box-shadow:
+    0 18px 64px #193a8614,
+    0 2px 6px #193a8609;
+  border: 1px solid #e2e8f4;
+}
+.login .brand {
+  padding: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+.login .symbol {
+  width: 36px;
+  height: 36px;
+}
+.login h1 {
+  margin: 32px 0 24px;
+  font-size: 26px;
+  line-height: 1.5;
+}
+.login label {
+  display: block;
+  font-weight: 550;
+  margin-bottom: 7px;
+}
+.login label[for='password'] {
+  margin-top: 20px;
+}
+.login .ant-input-affix-wrapper {
+  height: 46px;
+  padding-inline: 13px;
+  border-color: #c2ccde;
+}
+.login .ant-input-affix-wrapper:focus-within {
+  border-color: var(--accent);
+}
+.login .ant-input-prefix {
+  margin-right: 10px;
+}
+.login .anticon {
+  font-size: 18px;
+  color: #667690;
+}
+.login input::placeholder {
+  color: #8794ab;
+}
+.loginError {
+  min-height: 34px;
+  padding-top: 5px;
+  font-size: 13px;
+  color: var(--danger);
+}
+.login .ant-btn {
+  height: 46px;
+  font-size: 16px;
+  letter-spacing: 4px;
+}
+@media (max-width: 500px) {
+  .login form {
+    padding: 30px 24px;
+  }
+  .login input.ant-input {
+    font-size: 16px;
+  }
+}

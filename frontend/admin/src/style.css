@@ -61,6 +61,10 @@ a {
   min-height: 100vh;
 }
 .sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-y: auto;
   background: white;
   border-inline-end: 1px solid var(--rule);
   padding: 24px 14px;
@@ -87,6 +91,37 @@ a {
   height: 32px;
   flex: none;
   font-size: 19px;
+}
+.accountMenu {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+.accountName,
+.accountMenu .ant-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 11px;
+  font-weight: 560;
+}
+.accountName span[title] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accountMenu .anticon {
+  font-size: 17px;
+}
+.accountMenu .ant-btn {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--muted);
+  border: 0;
+}
+.accountMenu [role='alert'] {
+  color: var(--danger);
 }
 .sidebar nav a {
   width: 100%;
@@ -414,6 +449,20 @@ main {
     padding: 12px 13px;
     border-inline-end: 0;
     border-bottom: 1px solid var(--rule);
+  }
+  .accountMenu {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+    padding-top: 6px;
+  }
+  .accountName {
+    min-width: 0;
+  }
+  .accountMenu .ant-btn {
+    width: auto;
+    flex: none;
   }
   .brand {
     padding: 0 0 9px;

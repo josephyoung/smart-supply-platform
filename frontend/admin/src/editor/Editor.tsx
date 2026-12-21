@@ -1,3 +1,4 @@
+import { mediaUrl, sitePrefix } from '../paths'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Input, Upload } from 'antd'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
@@ -40,9 +41,15 @@ export function Rendered({ html, cover }: { html: string; cover?: string | null 
         }
       }}
     >
-      {cover && <img alt="封面" src={cover} />}
+      {cover && <img alt="封面" src={mediaUrl(cover)} />}
       {/* html 只取自后端 Markdown 渲染结果，原稿始终作为表单文本。 */}
-      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <div
+        dangerouslySetInnerHTML={{
+          __html: sitePrefix
+            ? html.replace(/src="\/(?=(assets|media)\/)/g, () => 'src="' + sitePrefix + '/')
+            : html,
+        }}
+      />
     </div>
   )
 }
