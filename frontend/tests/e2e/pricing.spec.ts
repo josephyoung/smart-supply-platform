@@ -121,6 +121,10 @@ test('新增型号默认启用，一次保存底价、对客价和两仓，编�
   })
   await page.goto('/console/')
   await page.getByRole('button', { name: '新增型号' }).click()
+  await expect(dialog.getByLabel('计价单位')).toHaveCount(0)
+  for (const label of ['今日底价（CNY）', '对客价（CNY）', '国内仓库存', '海外仓库存']) {
+    await expect(dialog.getByLabel(label)).not.toHaveAttribute('placeholder', /.+/)
+  }
   await dialog.getByLabel('型号', { exact: true }).fill(title)
   await expect(dialog.getByRole('switch')).toHaveCount(0)
   await dialog.getByLabel('系列', { exact: true }).fill('验收系列')
@@ -214,8 +218,16 @@ test('修改汇率重算，手动覆盖，查价预览与正式任务，切回�
   await expect(client.getByText('¥167,300.00')).toBeVisible()
   await expect(client.getByText('$23,900.00')).toBeVisible()
   await expect(stock).toHaveText(expectedStock)
-  await page.getByText('版本历史').click()
-  await expect(dialog.getByText('7.1200')).toBeVisible()
+  await expect(page.getByText('录入交叉汇率')).toHaveCount(0)
+  await page.getByText('汇率记录').click()
+  const chart = dialog.getByRole('img', { name: '美元兑人民币汇率曲线' })
+  await expect(chart.locator('circle')).toHaveCount(2)
+  for (const label of ['按月', '按年', '按日']) {
+    await dialog.getByText(label, { exact: true }).click()
+    await expect(chart.locator('circle')).toHaveCount(label === '按日' ? 2 : 1)
+    await expect(dialog.getByRole('cell', { name: '7.0000' })).toBeVisible()
+  }
+  await expect(dialog.getByRole('cell', { name: '7.1200' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('tab', { name: '抓取规则' }).click()
   await page.getByText('编辑规则').click()
