@@ -876,6 +876,21 @@
               "format": "date",
               "title": "Day"
             }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "day",
+                "month",
+                "year"
+              ],
+              "type": "string",
+              "default": "day",
+              "title": "Period"
+            }
           }
         ],
         "responses": {

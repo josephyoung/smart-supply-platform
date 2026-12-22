@@ -697,6 +697,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/agent-prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prompts */
+        get: operations["prompts_admin_agent_prompts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/agent-prompts/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prompt */
+        get: operations["prompt_admin_agent_prompts__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Prompt */
+        patch: operations["edit_prompt_admin_agent_prompts__kind__patch"];
+        trace?: never;
+    };
+    "/admin/fx-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fx Schedule */
+        get: operations["fx_schedule_admin_fx_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Fx Schedule */
+        patch: operations["edit_fx_schedule_admin_fx_schedule_patch"];
+        trace?: never;
+    };
     "/admin/news-sources": {
         parameters: {
             query?: never;
@@ -731,6 +784,23 @@ export interface paths {
         head?: never;
         /** Update Source */
         patch: operations["update_source_admin_news_sources__ident__patch"];
+        trace?: never;
+    };
+    "/admin/fx-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Fx */
+        post: operations["start_fx_admin_fx_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/market-runs": {
@@ -873,6 +943,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentPrompt */
+        AgentPrompt: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fx" | "market" | "news";
+            /** Instruction */
+            instruction: string;
+            /** Version */
+            version: number;
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
+        };
         /** Applied */
         Applied: {
             /**
@@ -903,6 +990,16 @@ export interface components {
             url: string | null;
             /** Published At */
             published_at: string | null;
+            /**
+             * Published On
+             * @description 仅能核实日期时的来源发布日期，不补零点
+             */
+            published_on?: string | null;
+            /**
+             * Collected At
+             * @description 首次入库时间
+             */
+            collected_at?: string | null;
             /** Alt */
             alt: string | null;
             /** Summary */
@@ -1102,6 +1199,14 @@ export interface components {
             usd_per_unit: string;
             /** Source */
             source: string;
+            /**
+             * Origin
+             * @default manual
+             * @enum {string}
+             */
+            origin?: "manual" | "auto";
+            /** Run Id */
+            run_id?: string | null;
         };
         /** Deleted */
         Deleted: {
@@ -1167,6 +1272,29 @@ export interface components {
              */
             title?: string;
         };
+        /** EditPrompt */
+        EditPrompt: {
+            /** Expected Version */
+            expected_version: number;
+            /** Instruction */
+            instruction: string;
+        };
+        /** EditSchedule */
+        EditSchedule: {
+            /** Expected Version */
+            expected_version: number;
+            /** Enabled */
+            enabled?: boolean | null;
+            /**
+             * At Local
+             * @description 北京时间 HH:MM
+             */
+            at_local?: string | null;
+            /** Retry Minutes */
+            retry_minutes?: number | null;
+            /** Max Retries */
+            max_retries?: number | null;
+        };
         /** EditSource */
         EditSource: {
             /** Expected Version */
@@ -1181,6 +1309,8 @@ export interface components {
             instruction?: string | null;
             /** Interval Minutes */
             interval_minutes?: number | null;
+            /** Backfill Days */
+            backfill_days?: number | null;
             /** Enabled */
             enabled?: boolean | null;
         };
@@ -1202,6 +1332,16 @@ export interface components {
             url: string | null;
             /** Published At */
             published_at: string | null;
+            /**
+             * Published On
+             * @description 仅能核实日期时的来源发布日期，不补零点
+             */
+            published_on?: string | null;
+            /**
+             * Collected At
+             * @description 首次入库时间
+             */
+            collected_at?: string | null;
             /** Alt */
             alt: string | null;
             /** Summary */
@@ -1216,6 +1356,8 @@ export interface components {
             markdown: string;
             /** Html */
             html: string;
+            /** Publication Note */
+            publication_note?: string | null;
             /** Visible */
             visible: boolean;
             /** Version */
@@ -1254,6 +1396,38 @@ export interface components {
             version: number;
             /** Adopted */
             adopted?: string | null;
+            /** Origin */
+            origin?: ("manual" | "auto") | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** Source Day */
+            source_day?: string | null;
+            /** Published At */
+            published_at?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+        };
+        /** FXSchedule */
+        FXSchedule: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * At Local
+             * Format: time
+             */
+            at_local: string;
+            /** Retry Minutes */
+            retry_minutes: number;
+            /** Max Retries */
+            max_retries: number;
+            /** Version */
+            version: number;
+            /** Due */
+            due: string | null;
+            /** Misses */
+            misses: number;
+            /** Last Day */
+            last_day: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1292,6 +1466,16 @@ export interface components {
             url: string | null;
             /** Published At */
             published_at: string | null;
+            /**
+             * Published On
+             * @description 仅能核实日期时的来源发布日期，不补零点
+             */
+            published_on?: string | null;
+            /**
+             * Collected At
+             * @description 首次入库时间
+             */
+            collected_at?: string | null;
             /** Alt */
             alt: string | null;
             /** Summary */
@@ -1306,6 +1490,8 @@ export interface components {
             markdown: string;
             /** Html */
             html: string;
+            /** Publication Note */
+            publication_note?: string | null;
             /** Visible */
             visible: boolean;
             /** Version */
@@ -1357,6 +1543,11 @@ export interface components {
             type?: ("国内展会" | "海外展会" | "线上活动") | null;
             /** Place */
             place?: string | null;
+        };
+        /** Items[AgentPrompt] */
+        Items_AgentPrompt_: {
+            /** Items */
+            items: components["schemas"]["AgentPrompt"][];
         };
         /** Items[CategoryName] */
         Items_CategoryName_: {
@@ -1421,6 +1612,16 @@ export interface components {
             url: string | null;
             /** Published At */
             published_at: string | null;
+            /**
+             * Published On
+             * @description 仅能核实日期时的来源发布日期，不补零点
+             */
+            published_on?: string | null;
+            /**
+             * Collected At
+             * @description 首次入库时间
+             */
+            collected_at?: string | null;
             /** Alt */
             alt: string | null;
             /** Summary */
@@ -1431,6 +1632,8 @@ export interface components {
             body_image: string;
             /** Image Fallbacks */
             image_fallbacks: string[];
+            /** Publication Note */
+            publication_note?: string | null;
             /** Visible */
             visible: boolean;
             /** Version */
@@ -1469,15 +1672,53 @@ export interface components {
         };
         /** MarketRun */
         MarketRun: {
-            /** Sku */
-            sku?: string | null;
-            /** Region */
-            region?: ("CN_MAINLAND" | "NORTH_AMERICA" | "EUROPE" | "APAC_EX_CN") | null;
             /**
              * Preview
              * @default false
              */
             preview?: boolean;
+            /**
+             * Prompt Override
+             * @description 仅供预览，临时替换模块提示词
+             */
+            prompt_override?: string | null;
+            /** Sku */
+            sku?: string | null;
+            /** Region */
+            region?: ("CN_MAINLAND" | "NORTH_AMERICA" | "EUROPE" | "APAC_EX_CN") | null;
+        };
+        /**
+         * MarketSample
+         * @description 附带条件的公开参考样本，和当前单件采购价分开返回。
+         */
+        MarketSample: {
+            /** Basis */
+            basis: string;
+            /** Unit */
+            unit: string;
+            /** Merchant */
+            merchant: string;
+            /** Source Url */
+            source_url: string;
+            /** Source Quoted At */
+            source_quoted_at: string | null;
+            /** Original Amount */
+            original_amount: string;
+            /** Original Amount Max */
+            original_amount_max: string | null;
+            /** Original Currency */
+            original_currency: string;
+            /** Reference Usd */
+            reference_usd: string | null;
+            /** Reference Usd Max */
+            reference_usd_max: string | null;
+            /** Reference Cny */
+            reference_cny: string | null;
+            /** Reference Cny Max */
+            reference_cny_max: string | null;
+            /** Conversion Status */
+            conversion_status: string;
+            cross_rate: components["schemas"]["CrossRate"] | null;
         };
         /** Media */
         Media: {
@@ -1520,13 +1761,23 @@ export interface components {
         };
         /** NewsRun */
         NewsRun: {
-            /** Source Id */
-            source_id?: string | null;
             /**
              * Preview
              * @default false
              */
             preview?: boolean;
+            /**
+             * Prompt Override
+             * @description 仅供预览，临时替换模块提示词
+             */
+            prompt_override?: string | null;
+            /** Source Id */
+            source_id?: string | null;
+            /**
+             * Backfill Days
+             * @description 指定本次回溯天数，省略则自动增量
+             */
+            backfill_days?: number | null;
         };
         /** Observation */
         Observation: {
@@ -1640,6 +1891,7 @@ export interface components {
             collected_at: string | null;
             /** Refresh Status */
             refresh_status: string | null;
+            market_sample?: components["schemas"]["MarketSample"] | null;
             /** Version */
             version: number;
             /** Evidence */
@@ -1858,6 +2110,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Prompt Version */
+            prompt_version: number;
+            /** Prompt Override */
+            prompt_override?: string | null;
+            /** News Backfill Days */
+            news_backfill_days?: number | null;
             /** Kind */
             kind: string;
             /** Target */
@@ -1957,6 +2215,12 @@ export interface components {
              * @default true
              */
             enabled?: boolean;
+            /**
+             * Backfill Days
+             * @description 首次采集或变更配置后的回溯天数
+             * @default 30
+             */
+            backfill_days?: number;
         };
         /** Source */
         "Source-Output": {
@@ -1974,6 +2238,8 @@ export interface components {
             enabled: boolean;
             /** Interval Minutes */
             interval_minutes: number;
+            /** Backfill Days */
+            backfill_days: number;
             /** Version */
             version: number;
             /**
@@ -1981,6 +2247,19 @@ export interface components {
              * Format: date-time
              */
             due: string;
+        };
+        /** StartRun */
+        StartRun: {
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Prompt Override
+             * @description 仅供预览，临时替换模块提示词
+             */
+            prompt_override?: string | null;
         };
         /** Stats */
         Stats: {
@@ -2018,6 +2297,10 @@ export interface components {
             source_name: string;
             /** Published At */
             published_at?: string | null;
+            /** Published On */
+            published_on?: string | null;
+            /** Publication Note */
+            publication_note?: string | null;
             /** Category Id */
             category_id?: string | null;
             /** Tags */
@@ -2065,6 +2348,16 @@ export interface components {
             url: string | null;
             /** Published At */
             published_at: string | null;
+            /**
+             * Published On
+             * @description 仅能核实日期时的来源发布日期，不补零点
+             */
+            published_on?: string | null;
+            /**
+             * Collected At
+             * @description 首次入库时间
+             */
+            collected_at?: string | null;
             /** Alt */
             alt: string | null;
             /** Summary */
@@ -2128,6 +2421,12 @@ export interface components {
         app__api__news__Edit: {
             /** Expected Version */
             expected_version: number;
+            /** Published At */
+            published_at?: string | null;
+            /** Published On */
+            published_on?: string | null;
+            /** Publication Note */
+            publication_note?: string | null;
             /** Title */
             title?: string | null;
             /** Category Id */
@@ -2690,7 +2989,9 @@ export interface operations {
     };
     history_admin_fx__day__history_get: {
         parameters: {
-            query?: never;
+            query?: {
+                period?: "day" | "month" | "year";
+            };
             header?: never;
             path: {
                 day: string;
@@ -3838,6 +4139,145 @@ export interface operations {
             };
         };
     };
+    prompts_admin_agent_prompts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Items_AgentPrompt_"];
+                };
+            };
+        };
+    };
+    prompt_admin_agent_prompts__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "fx" | "market" | "news";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPrompt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_prompt_admin_agent_prompts__kind__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "fx" | "market" | "news";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditPrompt"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPrompt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fx_schedule_admin_fx_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FXSchedule"];
+                };
+            };
+        };
+    };
+    edit_fx_schedule_admin_fx_schedule_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditSchedule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FXSchedule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sources_admin_news_sources_get: {
         parameters: {
             query?: never;
@@ -3946,6 +4386,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Source-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_fx_admin_fx_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRun"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Submitted"];
                 };
             };
             /** @description Validation Error */

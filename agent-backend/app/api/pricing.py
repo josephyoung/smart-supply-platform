@@ -62,7 +62,20 @@ def replace_fx(day: date, body: Exchange, conn: DB):
 
 
 @admin.get("/fx/{day}/history", response_model=list[res.FX])
-def history(day: date, conn: DB):
+def history(day: date, conn: DB, period: Literal["day", "month", "year"] = "day"):
+    if period != "day":
+        # 月视图取每日末次记录，年视图取每月末次记录。
+        start = day.replace(day=1, month=1 if period == "year" else day.month)
+        return many(
+            conn,
+            """SELECT DISTINCT ON (bucket) day,rate::text,version,adopted,origin,source_url,
+                      source_day,published_at,run_id
+               FROM (SELECT *, date_trunc(%s, day::timestamp) AS bucket FROM fx
+                     WHERE day >= %s AND day < %s + %s::interval) records
+               ORDER BY bucket DESC, day DESC, version DESC""",
+            ("month" if period == "year" else "day", start, start, "1 " + period),
+        )
+
     return many(
         conn,
         """SELECT day,rate::text,version,adopted,origin,source_url,source_day,published_at,run_id

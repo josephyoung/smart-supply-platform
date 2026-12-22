@@ -66,7 +66,7 @@ test('分类排序和启停与前台一致，封面和正文加载失败按候�
   await expect(page.locator('.categoryPreview')).not.toContainText('配图联调')
 })
 
-test('Markdown 导入、资质和活动维护，客户详情、排序与空分类', async ({ page, context }) => {
+test('Markdown 导入、资质和活动维护，客户详情、排序与分类筛选', async ({ page, context }) => {
   const client = await context.newPage()
   const modal = page.getByRole('dialog')
   const save = async () => {
@@ -121,15 +121,22 @@ test('Markdown 导入、资质和活动维护，客户详情、排序与空分�
   await expect(sheet.locator('script')).toHaveCount(0)
   await client.keyboard.press('Escape')
   const timeline = client.locator('.event .h3')
-  await expect(timeline).toHaveText(['硬件大会', '供应链论坛'])
+  await expect(timeline).toHaveText([
+    '算力基础设施展',
+    '亚太数据中心展',
+    '推理服务器选型分享会',
+    '硬件大会',
+    '供应链论坛',
+    '人工智能应用博览会',
+  ])
   await client.getByRole('button', { name: '线上活动', exact: true }).click()
-  await expect(timeline).toHaveText(['供应链论坛'])
-  await timeline.click()
+  await expect(timeline).toHaveText(['推理服务器选型分享会', '供应链论坛'])
+  await timeline.filter({ hasText: '供应链论坛' }).click()
   await expect(sheet).toContainText('2026-06-12')
   await expect(sheet).toContainText('活动内容')
   await sheet.getByRole('button', { name: '关闭' }).click()
   await client.getByRole('button', { name: '海外展会', exact: true }).click()
-  await expect(client.getByText('暂无参展动态')).toBeVisible()
+  await expect(timeline).toHaveText(['亚太数据中心展'])
   await record.getByText('删除').click()
   await modal.getByRole('button', { name: '取消' }).click()
   await expect(record).toBeVisible()

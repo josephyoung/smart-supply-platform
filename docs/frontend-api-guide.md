@@ -371,7 +371,7 @@ async function uploadImage(file) {
 |---|---|---|---|
 | 22 | [汇率回填](#api-22) | `GET /admin/fx/{day}` | 200 |
 | 23 | [锁定并采用当天汇率](#api-23) | `PUT /admin/fx/{day}` | 200 |
-| 24 | [汇率版本历史](#api-24) | `GET /admin/fx/{day}/history` | 200 |
+| 24 | [汇率记录](#api-24) | `GET /admin/fx/{day}/history` | 200 |
 | 25 | [其他原币兑美元汇率](#api-25) | `PUT /admin/fx/{day}/cross/{currency}` | 200 |
 | 26 | [管理端四区明细](#api-26) | `GET /admin/products/{sku}/references` | 200 |
 | 27 | [录入、清空或恢复自动](#api-27) | `PATCH /admin/products/{sku}/references` | 200 |
@@ -1741,15 +1741,16 @@ Content-Type: application/json
 
 <a id="api-24"></a>
 
-### 24　汇率版本历史
+### 24　汇率记录
 
 `GET /admin/fx/{day}/history`　管理鉴权
 
-按 version 从新到旧返回，adopted 是采用时间。仅查历史，不回滚。
+按业务日和版本倒序返回，adopted 是采用时间。仅查历史，不回滚。
 
 | 位置 | 参数 | 类型或枚举 | 必填性 | 用途与限制 |
 |---|---|---|---|---|
 | 路径 | `day` | date | 必填 | 业务日 |
+| 查询 | `period` | day / month / year | 可选 | 默认 day，返回当天全部记录。month 返回所选月每天的末次记录，year 返回所选年每月的末次记录。无记录的日期或月份跳过 |
 
 ```http
 GET /admin/fx/2026-12-17/history HTTP/1.1

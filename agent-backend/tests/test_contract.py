@@ -15,9 +15,9 @@ def test_supporting_routes(api):
     assert len(api.get("/admin/market-rules").json()["items"]) == 4
     assert api.get("/admin/products/h100/references/EUROPE/history").json() == []
     assert api.get("/admin/media").json()["total"] == 0
-    assert api.get("/admin/company").json()["counts"]["strengths"] == 0
+    assert api.get("/admin/company").json()["counts"]["strengths"] == 3
     assert api.get("/admin/company/intro").json()["section"] == "intro"
-    assert api.get("/admin/company/strengths").json()["total"] == 0
+    assert api.get("/admin/company/strengths").json()["total"] == 3
     item = api.post("/admin/company/strengths/items", json={"title": "优势", "markdown": "内容"}).json()
     assert api.get("/admin/company/strengths/items/" + str(item["id"])).json()["title"] == "优势"
     assert api.post("/admin/markdown/preview", json={"markdown": "![image](assets/rack.webp)"}).json()[

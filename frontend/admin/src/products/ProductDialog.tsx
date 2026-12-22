@@ -19,7 +19,7 @@ type Props = {
   saved: (item: Product) => void
   refresh: () => void
 }
-type Fields = Omit<Product, 'specs'> & { specs: { name: string; value: string }[] }
+type Fields = Omit<Product, 'specs' | 'unit'> & { specs: { name: string; value: string }[] }
 
 // 仅补交打开弹窗后本人修改的字段，冲突重读只更新并发版本。
 function changes<T extends Partial<Product>>(original: Product, draft: T, version: number) {
@@ -112,7 +112,6 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
       ...quote,
       name: v.name.trim(),
       series: v.series.trim(),
-      unit: v.unit.trim(),
       intro: v.intro?.trim() ?? '',
       specs,
       image: v.image?.trim() || null,
@@ -138,7 +137,6 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
       title={title + (base ? ' · ' + base.name : '')}
       close={close}
       initial={{
-        unit: '台',
         ...initial,
         specs: Object.entries(initial?.specs ?? {}).map(([name, value]) => ({ name, value })),
       }}
@@ -201,7 +199,7 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
       )}
       {mode === 'edit' && (
         <>
-          <div className="formGrid productIdentity">
+          <div className="formGrid">
             <Form.Item
               name="name"
               label="型号"
@@ -210,9 +208,6 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
               <Input maxLength={300} autoFocus />
             </Form.Item>
             <Form.Item name="series" label="系列" rules={[required]}>
-              <Input maxLength={300} />
-            </Form.Item>
-            <Form.Item name="unit" label="计价单位" rules={[required]}>
               <Input maxLength={300} />
             </Form.Item>
             <Form.Item name="intro" label="简介" className="full">
@@ -302,11 +297,11 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
               label="今日底价（CNY）"
               rules={initial?.owner_floor_cny != null ? [required, amountRule] : [amountRule]}
             >
-              <Input inputMode="decimal" placeholder="未录入" />
+              <Input inputMode="decimal" />
             </Form.Item>
             {creating && (
               <Form.Item name="platform_price_cny" label="对客价（CNY）" rules={[amountRule]}>
-                <Input inputMode="decimal" placeholder="选填，可稍后报价" />
+                <Input inputMode="decimal" />
               </Form.Item>
             )}
             <p className="full help">库存留空表示未知，填 0 表示无货。</p>
@@ -319,7 +314,7 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
                     label={label + '库存'}
                     rules={[{ type: 'integer', min: 0, max: 2147483647, message: '请填写非负整数' }]}
                   >
-                    <InputNumber controls={false} placeholder="暂无" inputMode="numeric" />
+                    <InputNumber controls={false} inputMode="numeric" />
                   </Form.Item>
                   <Form.Item name={key + '_location'} label={label + '地点'}>
                     <Input maxLength={300} />
