@@ -66,27 +66,3 @@ test('来源管理、预览失败离页恢复、按最新配置重试，仅跟�
   await page.keyboard.press('Escape')
   expect(await count()).toEqual(before)
 })
-
-test('交叉汇率需核对币种、方向、来源和数值，修改后重新确认', async ({ page }) => {
-  await page.goto('/console/#rates')
-  const dialog = page.getByRole('dialog')
-  await page.getByText('录入交叉汇率').click()
-  await dialog.getByLabel('原币币种').fill('eur')
-  await dialog.getByLabel('每单位原币可兑换美元').fill('1.032')
-  await dialog.getByLabel('汇率来源').fill('联调录入')
-  const check = () => dialog.getByText('核对汇率').click()
-  await check()
-  await expect(dialog.getByText(/1 EUR = 1.032 USD/)).toBeVisible()
-  await dialog.getByLabel('每单位原币可兑换美元').fill('1.0345')
-  await expect(dialog.getByText('确认覆盖')).toHaveCount(0)
-  await check()
-  await expect(dialog.getByText(/1 EUR = 1.0345 USD/)).toBeVisible()
-  const response = page.waitForResponse(
-    (r) => r.url().endsWith('/cross/EUR') && r.request().method() === 'PUT',
-  )
-  await dialog.getByText('确认覆盖').click()
-  const res = await response
-  expect(res.request().postDataJSON()).toEqual({ source: '联调录入', usd_per_unit: '1.0345' })
-  expect(res.status()).toBe(200)
-  await expect(dialog).not.toBeVisible()
-})

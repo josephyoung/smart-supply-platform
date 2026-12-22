@@ -266,7 +266,7 @@ def test_media(api, fmt):
             json={"title": "服务", "markdown": img["markdown"] + "\n\n段落\n\n![b](assets/rack.webp)"},
         )
     )
-    view = read(api.get("/v1/company"))["strengths"][0]
+    view = read(api.get(f"/v1/company/strengths/{item['id']}"))
     assert view["cover"] == img["url"] and view["html"].count("<img") == 1 and "段落" in view["html"]
     path = "/admin/media/" + img["id"]
     assert len(read(api.get(path + "/uses"))["items"]) == 2
@@ -293,7 +293,7 @@ def test_company(api):
                 json={
                     "title": t,
                     "type": t,
-                    "date": f"2026-10-0{i + 1}",
+                    "date": f"2027-10-0{i + 1}",
                     "place": "城市",
                     "markdown": text,
                 },
@@ -301,7 +301,7 @@ def test_company(api):
         )
         assert read(api.get("/v1/company/exhibitions/" + str(event["id"])))["title"] == t
     assert read(api.get("/v1/company"))["exhibitions"][0]["type"] == "海外展会"
-    assert len(read(api.get("/v1/company/exhibitions", params={"type": "线上活动"}))["items"]) == 1
+    assert len(read(api.get("/v1/company/exhibitions", params={"type": "线上活动"}))["items"]) == 2
     assert api.post(path, json={"title": "bad", "markdown": "md"}).status_code == 422
     read(api.put("/admin/company/overview", json={"expected_version": 1, "markdown": text}))
     item = read(api.post("/admin/company/credentials/items", json={"title": "资格", "markdown": text}))
@@ -311,4 +311,39 @@ def test_company(api):
             json={"expected_version": 1, "title": "新"},
         )
     )
-    assert read(api.get("/v1/company"))["counts"]["credentials"] == 1
+    assert read(api.get("/v1/company"))["counts"]["credentials"] == 7
+
+
+def test_fx_periods(api):
+    with db() as conn:
+        conn.execute("""INSERT INTO fx(day,version,rate) VALUES
+            ('2023-12-31',1,6), ('2024-01-01',1,7), ('2024-02-01',1,7.1),
+            ('2024-02-29',1,7.2), ('2024-02-29',2,7.3), ('2025-01-01',1,8)""")
+    url = "/admin/fx/2024-02-29/history"
+
+    def rates(period):
+        return [r["rate"] for r in read(api.get(url, params={"period": period}))]
+
+    assert rates("day") == ["7.3000", "7.2000"]
+    assert rates("month") == ["7.3000", "7.1000"]
+    assert rates("year") == ["7.3000", "7.0000"]
+
+
+def test_company_defaults(api):
+    board = read(api.get("/v1/company"))
+    assert board["counts"] == {"strengths": 3, "credentials": 6, "exhibitions": 4}
+    assert "科研院所" in board["intro"]["markdown"]
+    assert "主营产品" in board["overview"]["markdown"]
+    assert board["strengths"][0]["cover"] == "/assets/inspection.webp"
+    assert board["exhibitions"][0]["title"] == "算力基础设施展"
+
+
+def test_company_seed_preserves_existing_board(api):
+    with db() as conn:
+        conn.execute("DELETE FROM company WHERE section NOT IN ('intro','overview')")
+        conn.execute("UPDATE company SET markdown = '自有内容' WHERE section = 'intro'")
+        conn.execute("DELETE FROM migration WHERE name = '008_company.sql'")
+    migrate()
+    board = read(api.get("/v1/company"))
+    assert board["intro"]["markdown"] == "自有内容"
+    assert board["strengths"] == []

@@ -11,7 +11,9 @@ export function Rate({ rate }: { rate?: string | null }) {
     </View>
   )
 }
-export function Price({ item }: { item: Models['Card'] }) {
+type QuoteProps = { item: Models['Card']; detail?: boolean }
+
+export function Price({ item, detail = false }: QuoteProps) {
   return item.platform_price_cny == null ? (
     <View className="unquoted">暂无平台报价</View>
   ) : (
@@ -19,13 +21,13 @@ export function Price({ item }: { item: Models['Card'] }) {
       <Text className="price">
         <Text className="currency">¥</Text>
         {money(item.platform_price_cny)}
-      </Text>{' '}
-      / {item.unit}
+      </Text>
+      {!detail && ' / ' + item.unit}
     </View>
   )
 }
 
-export function Stocks({ item, detail = false }: { item: Models['Card']; detail?: boolean }) {
+export function Stocks({ item, detail = false }: QuoteProps) {
   return (
     <View className="stocks">
       {(['domestic', 'overseas'] as const).map((key) => (
@@ -33,7 +35,7 @@ export function Stocks({ item, detail = false }: { item: Models['Card']; detail?
           <View className="qty">
             <Icon name={key === 'domestic' ? 'warehouse' : 'globe'} size={16} />
             {key === 'domestic' ? '国内仓' : '海外仓'}
-            <Text className="count">{inventory(item[key], item.unit)}</Text>
+            <Text className="count">{inventory(item[key], detail ? undefined : item.unit)}</Text>
           </View>
           {detail && (
             <View className="place">

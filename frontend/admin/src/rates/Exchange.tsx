@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Alert, App, Button, Form, Input } from 'antd'
+import { Alert, App, Button, Form, Input, Segmented, DatePicker } from 'antd'
+import dayjs from 'dayjs'
 import { beijing } from '../../../shared/format'
 import { useResource } from '../../../shared/resource'
 import { consoleApi as api, type Models } from '../api'
@@ -8,7 +9,7 @@ import { Dialog, Feedback, Records, required } from '../ui'
 
 export function Exchange({ day, updated }: { day: string; updated: () => void }) {
   const fx = useResource(day, (scope) => api('get', '/admin/fx/{day}', { params: { day }, scope }))
-  const [modal, setModal] = useState<'edit' | 'cross' | 'history'>()
+  const [modal, setModal] = useState<'edit' | 'history'>()
   useRefresh(fx.reload)
   const close = () => setModal(undefined)
   const { data } = fx
@@ -32,13 +33,11 @@ export function Exchange({ day, updated }: { day: string; updated: () => void })
           </div>
           <div className="tools">
             <Button type="link" onClick={() => setModal('history')}>
-              版本历史
+              汇率记录
             </Button>
-            <Button onClick={() => setModal('cross')}>录入交叉汇率</Button>
             <Button onClick={() => setModal('edit')}>编辑</Button>
           </div>
           {modal === 'edit' && <FxForm initial={data} close={close} done={done} />}
-          {modal === 'cross' && <Cross day={day} close={close} done={done} />}
           {modal === 'history' && <FxHistory day={day} close={close} />}
         </>
       )}
@@ -86,99 +85,112 @@ function FxForm({ initial, close, done }: Actions & { initial: Models['FX'] }) {
   )
 }
 
+type Period = 'day' | 'month' | 'year'
+
 function FxHistory({ day, close }: { day: string; close: () => void }) {
+  const [period, setPeriod] = useState<Period>('day')
   const [date, setDate] = useState(day)
-  const history = useResource(date || null, (scope) =>
-    api('get', '/admin/fx/{day}/history', { params: { day: date }, scope }),
+  const history = useResource(period + date, (scope) =>
+    api('get', '/admin/fx/{day}/history', { params: { day: date }, query: { period }, scope }),
   )
   return (
-    <Dialog title="汇率版本历史" close={close}>
+    <Dialog title="汇率记录" close={close} width={680}>
       <div className="stack">
-        <Input
-          aria-label="历史日期"
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-        <Feedback result={history} />
-        {history.data && (
-          <Records
-            rows={history.data}
-            id={(r) => r.version}
-            empty="当天没有已采用汇率"
-            columns={[
-              { title: '版本', render: (r) => <b>v{r.version}</b> },
-              { title: '采用时间（北京）', render: (r) => beijing(r.adopted) },
-              { title: '1 USD 兑换 CNY', num: true, render: (r) => r.rate },
+        <div className="tools">
+          <Segmented<Period>
+            value={period}
+            onChange={setPeriod}
+            options={[
+              { label: '按日', value: 'day' },
+              { label: '按月', value: 'month' },
+              { label: '按年', value: 'year' },
             ]}
           />
+          <DatePicker
+            aria-label="历史日期"
+            picker={period === 'day' ? 'date' : period}
+            allowClear={false}
+            value={dayjs(date)}
+            onChange={(value) => value && setDate(value.format('YYYY-MM-DD'))}
+          />
+        </div>
+        <span className="quiet">
+          1 USD 兑换 CNY ·{' '}
+          {period === 'day'
+            ? '当日全部记录'
+            : period === 'month'
+              ? date.slice(0, 7) + ' 每日最后一笔'
+              : date.slice(0, 4) + ' 年每月最后一笔'}
+          （北京时间）
+        </span>
+        <Feedback result={history} />
+        {history.data && (
+          <>
+            {history.data.length > 0 && <RateChart rows={history.data} period={period} />}
+            <Records
+              rows={history.data}
+              id={(r) => r.day + '-' + r.version}
+              empty="所选时段暂无汇率记录"
+              columns={[
+                { title: '版本', render: (r) => <b>v{r.version}</b> },
+                { title: '采用时间（北京）', render: (r) => beijing(r.adopted) },
+                { title: '1 USD 兑换 CNY', num: true, render: (r) => r.rate },
+              ]}
+            />
+          </>
         )}
       </div>
     </Dialog>
   )
 }
 
-type CrossFields = { day: string; currency: string; usd_per_unit: string; source: string }
-function Cross({ day, close, done }: Actions & { day: string }) {
-  const [review, setReview] = useState<CrossFields>()
-  const { message } = App.useApp()
+function RateChart({ rows, period }: { rows: Models['FX'][]; period: Period }) {
+  const values = rows.map((r) => Number(r.rate))
+  const min = Math.min(...values),
+    max = Math.max(...values)
+  const mid = (min + max) / 2,
+    span = Math.max(max - min, 0.0002)
+  const points = [...rows].reverse().map((r, i) => ({
+    x: rows.length === 1 ? 325 : 76 + (500 * i) / (rows.length - 1),
+    y: 90 - ((Number(r.rate) - mid) * 128) / span,
+    label:
+      period === 'day'
+        ? beijing(r.adopted).slice(11) + ' v' + r.version
+        : period === 'month'
+          ? r.day.slice(5)
+          : r.day.slice(5, 7) + '月',
+    row: r,
+  }))
   return (
-    <Dialog<CrossFields>
-      title="录入交叉汇率"
-      close={close}
-      initial={{ day }}
-      ok={review ? '确认覆盖' : '核对汇率'}
-      onChange={() => setReview(undefined)}
-      submit={async (v) => {
-        if (!review) {
-          setReview(v)
-          return false
-        }
-        await api('put', '/admin/fx/{day}/cross/{currency}', {
-          params: { day: review.day, currency: review.currency },
-          body: { source: review.source, usd_per_unit: review.usd_per_unit },
-        })
-        message.success('交叉汇率已更新')
-        done()
-      }}
-    >
-      <p className="help">仅可录入当日汇率。同币种再次录入会覆盖原值。</p>
-      <div className="formGrid">
-        <Form.Item label="业务日" name="day" rules={[required]}>
-          <Input type="date" min={day} max={day} />
-        </Form.Item>
-        <Form.Item
-          label="原币币种"
-          name="currency"
-          normalize={(v) => v.toUpperCase()}
-          rules={[
-            required,
-            { pattern: /^(?!USD|CNY)[A-Z]{3}$/, message: '请输入 USD、CNY 之外的三位币种代码' },
-          ]}
-        >
-          <Input placeholder="例如 EUR" maxLength={3} />
-        </Form.Item>
-      </div>
-      <Form.Item
-        label="每单位原币可兑换美元（USD）"
-        name="usd_per_unit"
-        rules={[
-          required,
-          { pattern: /^(?!0+(?:\.0+)?$)\d{1,12}(?:\.\d{1,10})?$/, message: '请输入正数，最多十位小数' },
-        ]}
-      >
-        <Input inputMode="decimal" />
-      </Form.Item>
-      <Form.Item name="source" label="汇率来源" rules={[required]}>
-        <Input maxLength={300} />
-      </Form.Item>
-      {review && (
-        <Alert
-          type="warning"
-          title={`${review.day}　1 ${review.currency} = ${review.usd_per_unit} USD`}
-          description={'来源　' + review.source + '。确认后将覆盖该币种当日汇率。'}
-        />
-      )}
-    </Dialog>
+    <svg viewBox="0 0 610 200" width="100%" role="img" aria-label="美元兑人民币汇率曲线">
+      {[-1, 0, 1].map((n) => (
+        <g key={n}>
+          <line x1="76" x2="575" y1={90 - 64 * n} y2={90 - 64 * n} stroke="#e2e8f0" />
+          <text x="66" y={95 - 64 * n} textAnchor="end" fontSize="13" fill="#526278">
+            {(mid + (n * span) / 2).toFixed(4)}
+          </text>
+        </g>
+      ))}
+      <polyline
+        fill="none"
+        stroke="#087f73"
+        strokeWidth="2.5"
+        points={points.map((p) => p.x + ',' + p.y).join(' ')}
+      />
+      {points.map(({ x, y, label, row }, i) => (
+        <g key={row.day + '-' + row.version}>
+          <circle cx={x} cy={y} r="4" stroke="white" fill="#087f73">
+            <title>
+              {beijing(row.adopted)} · v{row.version} · {row.rate}
+            </title>
+          </circle>
+          {(i === points.length - 1 || (i % Math.ceil(points.length / 6) === 0 && x < 490)) && (
+            <text x={x} y="184" textAnchor="middle" fontSize="13" fill="#526278">
+              {label}
+            </text>
+          )}
+        </g>
+      ))}
+    </svg>
   )
 }
