@@ -11,6 +11,7 @@ test('十进制金额不经过浮点，缺失、零和多区最低价分别显�
   for (const invalid of ['1.234', '-1', '1e3', '1a', '']) assert.throws(() => amount(invalid))
   assert.equal(inventory(null, '台'), '暂无')
   assert.equal(inventory(0, '台'), '无货')
+  assert.equal(inventory(2), '2')
   assert.equal(inventory(2, '片'), '2 片')
   const card = { global_reference_min_usd: '23600.00', starting_at: true, reference_count: 3 }
   assert.equal(minimum(card), '$23,600.00 起')

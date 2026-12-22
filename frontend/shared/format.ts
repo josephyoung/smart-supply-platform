@@ -11,8 +11,10 @@ export function money(value: string | null | undefined, symbol = '') {
   const [int, dec = ''] = value.split('.')
   return symbol + int.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + dec.padEnd(2, '0')
 }
-export function inventory(count: number | null, unit: string) {
-  return count === null ? '暂无' : count === 0 ? '无货' : count + ' ' + unit
+export function inventory(count: number | null, unit?: string) {
+  if (count === null) return '暂无'
+  if (count === 0) return '无货'
+  return unit ? count + ' ' + unit : String(count)
 }
 export function minimum({
   global_reference_min_usd: usd,
