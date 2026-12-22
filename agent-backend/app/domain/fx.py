@@ -60,15 +60,83 @@ def convert(pairs):
     }
 
 
+def missing_currencies(conn, day):
+    """Follow the displayed automatic price even if a newer lookup found no quote."""
+    rows = many(
+        conn,
+        """
+        WITH latest AS (
+            SELECT DISTINCT ON (o.sku,o.region,o.state) o.sku,o.region,o.state,o.id,o.expires,
+                   o.evidence->'quote'->>'currency' AS price_currency,
+                   o.evidence->'sample'->>'currency' AS sample_currency
+            FROM observation o JOIN market_rule r ON o.region=r.region
+              AND o.rule_version BETWEEN r.price_version AND r.version AND NOT r.archived
+            JOIN product p ON p.sku=o.sku AND p.active AND p.model_revision=o.model_revision
+            LEFT JOIN manual_price m ON m.sku=o.sku AND m.region=o.region AND m.model_revision=o.model_revision
+            WHERE r.enabled AND coalesce(m.mode,'auto')='auto' AND o.state <> 'failed'
+              AND NOT coalesce(o.evidence->'review'->'pending' ? o.region, false)
+            ORDER BY o.sku,o.region,o.state,o.id DESC
+        ), needed AS (
+            SELECT price_currency AS currency FROM latest WHERE state='quoted'
+            UNION
+            SELECT sample_currency FROM (
+                SELECT DISTINCT ON (sku,region) sample_currency,expires
+                FROM latest ORDER BY sku,region,id DESC
+            ) samples WHERE expires>now()
+        )
+        SELECT currency FROM needed n CROSS JOIN fx_schedule s
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS attempts, max(finished) AS last_finished,
+                   bool_or(state IN ('queued','running')) AS active
+            FROM run f WHERE kind='fx' AND NOT preview
+              AND f.target=%s || '/' || n.currency AND state<>'cancelled'
+        ) history
+        WHERE n.currency NOT IN ('CNY','USD')
+          AND NOT EXISTS(SELECT 1 FROM cross_rate x WHERE x.day=%s AND x.currency=n.currency)
+          AND (history.attempts=0 OR (
+              NOT history.active AND history.attempts<=s.max_retries
+              AND history.last_finished<=now()-s.retry_minutes*interval '1 minute'
+          ))
+        ORDER BY currency
+    """,
+        (day.isoformat(), day),
+    )
+    return [row["currency"] for row in rows]
+
+
+def supplemental_rate(rates, currency, usd_cny):
+    """Convert a single published equation to USD per original unit."""
+    with localcontext() as ctx:
+        ctx.prec = 54
+        (pair,) = [
+            p for p in rates if {p["base"], p["quote"]} in ({currency, "USD"}, {currency, "CNY"})
+        ]
+        amount = Decimal(pair["value"]) / Decimal(pair.get("units", 1))
+        if pair["base"] != currency:
+            amount = 1 / amount
+        if "CNY" in (pair["base"], pair["quote"]):
+            amount /= Decimal(usd_cny)
+        return amount
+
+
 def daily_crosses(conn, day):
     """Recover original precision for large JPY/KRW amounts from the same FX run."""
     rows = many(conn, "SELECT * FROM cross_rate WHERE day=%s", (day,))
     ids = {r["run_id"] for r in rows if r["origin"] == "auto" and r["run_id"]}
     if ids:
         sources = many(
-            conn, "SELECT id,result->'rates' AS rates FROM run WHERE id=ANY(%s)", (list(ids),)
+            conn,
+            "SELECT id,result->'rates' AS rates,result->>'cross_currency' AS currency,"
+            "result->>'adopted_rate' AS adopted_rate FROM run WHERE id=ANY(%s)",
+            (list(ids),),
         )
-        exact = {s["id"]: factors(s["rates"])[1] for s in sources if s["rates"]}
+        exact = {}
+        for source in sources:
+            if cur := source["currency"]:
+                rate = supplemental_rate(source["rates"], cur, source["adopted_rate"])
+                exact[source["id"]] = {cur: rate}
+            elif source["rates"]:
+                exact[source["id"]] = factors(source["rates"])[1]
         for row in rows:
             if row["origin"] == "auto":
                 row["usd_per_unit"] = exact.get(row["run_id"], {}).get(
@@ -80,6 +148,21 @@ def daily_crosses(conn, day):
 def save(conn, job, rule, result):
     # Caller holds the schedule row lock. A preview never enters this function.
     day = today()
+    if currency := job["target"].partition("/")[2]:
+        result["cross_currency"] = currency
+        if result.get("status") != "quoted":
+            return
+        lock(conn, "fx")
+        current = adopted(conn, day)
+        result["adopted_rate"] = current["rate"]
+        value = supplemental_rate(result["rates"], currency, current["rate"])
+        row = conn.execute(
+            """INSERT INTO cross_rate(currency,day,usd_per_unit,source,origin,run_id)
+            VALUES(%s,%s,%s,%s,'auto',%s) ON CONFLICT DO NOTHING RETURNING currency""",
+            (currency, day, value, result["url"], job["id"]),
+        ).fetchone()
+        result["applied_crosses"] = [currency] if row else []
+        return
     if result.get("status") != "quoted":
         if rule["enabled"] and rule["misses"] < rule["max_retries"]:
             conn.execute("""UPDATE fx_schedule SET misses=misses+1,

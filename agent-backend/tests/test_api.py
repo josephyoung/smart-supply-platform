@@ -17,7 +17,14 @@ def test_catalogue(api):
     assert len(read(api.get("/v1/services"))["items"]) == 5
     assert api.get("/admin/products", headers={"Authorization": "Bearer other"}).status_code == 401
     assert read(api.get("/v1/products"))["total"] == 10
-    p = {"sku": "new", "series": "Future", "name": "Next X", "owner_floor_cny": "100.00", "domestic": 0}
+    p = {
+        "sku": "new",
+        "brand": "NVIDIA",
+        "series": "Future",
+        "name": "Next X",
+        "owner_floor_cny": "100.00",
+        "domestic": 0,
+    }
     item = read(api.post("/admin/products", json=p))
     assert item["version"] == 1
     assert api.post("/admin/products", json={**p, "sku": "dup", "name": "next x"}).status_code == 409

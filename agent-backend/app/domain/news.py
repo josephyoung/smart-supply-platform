@@ -1,14 +1,15 @@
 import hashlib
 import json
 import re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from pydantic import AwareDatetime, Field, HttpUrl, model_validator
 
 from app.storage.db import Form, Text, as_json, get, lock, one
 
-from . import media
+from . import media, news_card
 
 
 class Story(Form):
@@ -78,12 +79,27 @@ def validate(conn, text, cover):
     return media.render(conn, text)["images"] + [media.resolve(conn, cover)]
 
 
+def can_enrich_time(row):
+    """Pi can increase the time precision on an untouched automatic story."""
+    return row["source_id"] != "manual" and row["version"] == 1 and not row["published_at"]
+
+
+def publication_display(instant, day):
+    """Only actual instants have a time zone. Leave publication dates as printed."""
+    if instant:
+        if isinstance(instant, str):
+            instant = datetime.fromisoformat(instant)
+        if instant.tzinfo is not None:
+            return instant.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M")
+    return str(day) if day else None
+
+
 def present(conn, row, detail=True, admin=False):
     text = row["markdown"]
     summary, body = parts(text)
     parsed = media.render(conn, body)
     body_image = next(iter(parsed["images"]), None)
-    cover = media.resolve(conn, row["cover"]) or body_image or media.DEFAULT
+    cover = media.resolve(conn, row["cover"]) or body_image or news_card.DEFAULT
     item = {
         k: row[k]
         for k in (
@@ -100,10 +116,13 @@ def present(conn, row, detail=True, admin=False):
         )
     }
     item.update(
+        publication_display=publication_display(row["published_at"], row["published_on"]),
         summary=summary,
         cover=cover,
         body_image=body_image or cover,
-        image_fallbacks=list(dict.fromkeys([cover, *parsed["images"], media.DEFAULT])),
+        image_fallbacks=list(
+            dict.fromkeys([cover, *parsed["images"], *row["image_alternatives"], news_card.DEFAULT])
+        ),
         category_name=row.get("category_name") or "待分类",
     )
     if detail:
@@ -127,7 +146,73 @@ def existing(conn, source_id, external, url):
     )
 
 
-def insert(conn, article, *, agent=False):
+def image_markup(alt, path):
+    label = re.sub(r"[\[\]\\\r\n]", " ", alt or "原文配图").strip()
+    return f"![{label}]({path})"
+
+
+def automatic_image(conn, row):
+    """Check image ownership separately from edits to text or publication state."""
+    if not row or row["source_id"] == "manual" or not row["cover"]:
+        return False
+    if row["alt"] == news_card.LABEL:
+        return bool(
+            one(
+                conn,
+                "SELECT 1 FROM media WHERE id=%s AND origin='news-card'",
+                (media.media_id(row["cover"]),),
+            )
+        )
+    if not row["cover"].startswith("/assets/"):
+        return False
+    if not (row.get("alt") or "").startswith(("平台主题配图", "平台资料配图")):
+        return False
+    first = one(
+        conn,
+        "SELECT payload FROM source_revision WHERE article_id=%s ORDER BY id LIMIT 1",
+        (row["id"],),
+    )
+    return bool(first and first["payload"].get("cover") == row["cover"])
+
+
+def save_photos(conn, files):
+    paths = []
+    for data in files:
+        try:
+            paths.append(media.save_image(conn, data, "news-image", "source")["url"])
+        except HTTPException:
+            continue
+    return list(dict.fromkeys(paths))
+
+
+def replace_image(conn, row, files):
+    """Replace only a verified machine-generated slot. Leave all other text untouched."""
+    if not automatic_image(conn, row):
+        return False
+    old = image_markup(row["alt"], row["cover"])
+    _, body = parts(row["markdown"])
+    if body.count(old) != 1 or row["markdown"].count(old) != 1:
+        return False
+    photos = save_photos(conn, files)
+    if not photos:
+        return False
+    cover = photos[0]
+    alt = "原文配图"
+    body_image = photos[1] if len(photos) > 1 else cover
+    markdown = row["markdown"].replace(old, image_markup(alt, body_image), 1)
+    paths = validate(conn, markdown, cover)
+    changed = conn.execute(
+        """UPDATE article SET cover=%s,alt=%s,markdown=%s,image_alternatives=%s,
+        updated=now(),version=version+1 WHERE id=%s AND version=%s""",
+        (cover, alt, markdown, photos[2:], row["id"], row["version"]),
+    )
+    if not changed.rowcount:
+        raise HTTPException(409, "stale_version")
+    media.record_links(conn, "news", row["id"], row["title"], paths + photos[2:])
+    return True
+
+
+def insert(conn, article, *, agent=False, alternatives=()):
     lock(conn, "news")
     url = str(article.url).split("#", 1)[0] if article.url else None
     external = article.external_id or url
@@ -143,7 +228,8 @@ def insert(conn, article, *, agent=False):
         row = get(
             conn,
             """INSERT INTO article(source_id,external_id,url,source_name,title,published_at,published_on,publication_note,
-            markdown,category_id,tags,cover,alt,visible) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+            markdown,category_id,tags,cover,alt,visible,image_alternatives)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
             (
                 article.source_id,
                 external,
@@ -159,9 +245,10 @@ def insert(conn, article, *, agent=False):
                 article.cover,
                 article.alt,
                 article.visible,
+                list(alternatives),
             ),
         )
-        media.record_links(conn, "news", row["id"], row["title"], paths)
+        media.record_links(conn, "news", row["id"], row["title"], paths + row["image_alternatives"])
         added = True
     elif article.source_id == "manual" and not agent:
         # 被判重的手工草稿不能成为已有资讯的来源版本。

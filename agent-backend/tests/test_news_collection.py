@@ -3,7 +3,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app.agents import pi, research
+from app.agents import bulletin as news_agent
+from app.agents import pi, resources
 from app.jobs import news_collection, worker
 from app.storage.db import today
 
@@ -34,11 +35,65 @@ def execute(api, source="industry", **options):
 
 @pytest.fixture(autouse=True)
 def no_image_download(monkeypatch):
-    monkeypatch.setattr(research, "illustration", lambda *args: ())
+    monkeypatch.setattr(resources, "fetch", lambda *args: b"")
+    monkeypatch.setattr(resources, "illustration", lambda *args: ())
     monkeypatch.setenv("PI_CORRECTIONS", "1")
 
 
-def test_collection_windows_and_date_precision(api, monkeypatch, approve_news):
+def test_news_timer_change_does_not_repeat_a_full_backfill(api, monkeypatch):
+    monkeypatch.setattr(
+        pi,
+        "run",
+        lambda *args: pi.Report(
+            {"items": [], "more": False}, pages={"https://example.org": "no changes"}
+        ),
+    )
+    assert execute(api)["result"]["window"]["mode"] == "backfill"
+    path = "/admin/news-sources/industry"
+    ok(api.patch(path, json={"expected_version": 1, "interval_minutes": 75}))
+    assert execute(api)["result"]["window"]["mode"] == "incremental"
+    ok(api.patch(path, json={"expected_version": 2, "instruction": "新增业务范围"}))
+    assert execute(api)["result"]["window"]["mode"] == "backfill"
+
+
+def test_same_original_can_gain_precision_while_owner_edits_and_visibility_survive(api, monkeypatch):
+    day = today() - timedelta(days=2)
+    rows = [article(n, published_on=str(day)) for n in [9, 10]]
+
+    def submit(skill, context):
+        return pi.Report({"items": rows, "more": False}, pages={row["url"]: "original" for row in rows})
+
+    monkeypatch.setattr(pi, "run", submit)
+    first = execute(api, backfill_days=7)["result"]
+    first_url, edited_url = [f"/admin/news/{key}" for key in first["article_ids"]]
+    initial = ok(api.get(edited_url))
+    edited = ok(
+        api.patch(edited_url, json={"title": "edited manually", "expected_version": initial["version"]})
+    )
+    ok(
+        api.put(
+            edited_url + "/visibility", json={"visible": False, "expected_version": edited["version"]}
+        )
+    )
+    assert execute(api, backfill_days=7)["result"]["duplicates"] == 2
+    rows[:] = [
+        article(n, published_at=f"{day}T18:12:00Z", publication_note="Publisher datePublished")
+        for n in [9, 10]
+    ]
+    later = execute(api, backfill_days=7)["result"]
+    assert later["added"] == 0 and later["duplicates"] == 2
+    upgraded = ok(api.get(first_url))
+    assert (
+        upgraded["published_on"] is None
+        and upgraded["publication_display"] == f"{day + timedelta(days=1)} 02:12"
+    )
+    assert upgraded["publication_note"] == "Publisher datePublished"
+    preserved = ok(api.get(edited_url))
+    assert preserved["title"] == "edited manually" and not preserved["visible"]
+    assert preserved["publication_display"] == str(day) and preserved["published_at"] is None
+
+
+def test_collection_windows_and_date_precision(api, monkeypatch):
     seen = []
     day = today() - timedelta(days=2)
     articles = [
@@ -99,7 +154,7 @@ def test_collection_windows_and_date_precision(api, monkeypatch, approve_news):
     assert execute(api, source)["result"]["window"]["mode"] == "backfill"
 
 
-def test_repair_in_session_and_resume_partial(api, monkeypatch, approve_news):
+def test_repair_in_session_and_resume_partial(api, monkeypatch):
     contexts = []
 
     def model(skill, context, timeout=None):
@@ -131,7 +186,7 @@ def test_repair_in_session_and_resume_partial(api, monkeypatch, approve_news):
     assert ok(api.get("/v1/news"))["total"] == 3
 
 
-def test_unavailable_and_failed_repair_do_not_discard_valid_items(api, monkeypatch, approve_news):
+def test_unavailable_and_failed_repair_do_not_discard_valid_items(api, monkeypatch):
     def model(skill, context, timeout=None):
         if "correction" in context:
             raise pi.ResearchError("agent_timeout", [])
@@ -148,13 +203,13 @@ def test_unavailable_and_failed_repair_do_not_discard_valid_items(api, monkeypat
     assert ok(api.get("/v1/news"))["total"] == 1
 
 
-def test_rss_continues_past_30_and_skips_existing(api, monkeypatch, approve_news):
+def test_rss_continues_past_30_and_skips_existing(api, monkeypatch):
     chunks = []
     entries = "".join(
         f"<item><link>{article(i)['url']}</link><title>original</title></item>" for i in range(43)
     )
     monkeypatch.setattr(
-        research,
+        resources,
         "fetch",
         lambda *args: f'<rss version="2.0"><channel>{entries}</channel></rss>'.encode(),
     )
@@ -177,7 +232,10 @@ def test_rss_continues_past_30_and_skips_existing(api, monkeypatch, approve_news
 
 def test_editor_checks_source_time_and_can_exclude_or_defer(api, monkeypatch):
     yesterday = str(today() - timedelta(days=1))
-    articles = [article(i, published_at="日期不详", published_on="2026-12-01") for i in range(1, 5)]
+    articles = [
+        article(i, delivery="draft", published_at="日期不详", published_on="2026-12-01")
+        for i in range(1, 5)
+    ]
 
     def model(skill, context):
         if skill == "industry-news":
@@ -225,7 +283,9 @@ def test_editor_failure_keeps_unverified_material_out_of_public_list(api, monkey
     def model(skill, context):
         if skill == "news-editor":
             raise pi.ResearchError("provider_error", [])
-        return pi.Report({"items": [article(1)]}, pages={article(1)["url"]: "original"})
+        return pi.Report(
+            {"items": [article(1, delivery="draft")]}, pages={article(1)["url"]: "original"}
+        )
 
     monkeypatch.setattr(pi, "run", model)
     run = execute(api)
@@ -234,9 +294,9 @@ def test_editor_failure_keeps_unverified_material_out_of_public_list(api, monkey
 
 
 def test_editor_omitted_date_differs_from_explicit_unknown(monkeypatch):
-    from app.agents import news_editor
+    from app.agents import news_editor, news_images
 
-    report = research.SourcedBulletin(items=[article(i, published_on="2026-12-15") for i in range(2)])
+    report = news_agent.SourcedBulletin(items=[article(i, published_on="2026-12-15") for i in range(2)])
 
     def edit(skill, context):
         schema = context["response_schema"]["$defs"]["Decision"]
@@ -258,13 +318,13 @@ def test_editor_omitted_date_differs_from_explicit_unknown(monkeypatch):
         )
 
     monkeypatch.setattr(pi, "run", edit)
-    news_editor.review({}, report, pi.Report({}))
+    news_editor.review({}, report, pi.Report({}), news_images.Catalog())
     assert [item.published_on for item in report.items] == ["2026-12-15", None]
 
 
 def test_pending_links_require_an_explicit_resolution():
     pending = [{"url": article(1)["url"]}, {"url": article(2)["url"]}]
-    report = research.bind_news(
+    report = news_agent.bind_news(
         {"items": [], "resolved": [{**pending[0], "reason": "已由官方同稿覆盖"}]},
         pi.Report({}),
         {"unresolved": pending},
@@ -284,7 +344,7 @@ def test_window_matches_beijing_midnight_and_exact_end():
         article(5, published_on="2026-12-21"),
         article(6),
     ]
-    report = research.SourcedBulletin(items=drafts)
+    report = news_agent.SourcedBulletin(items=drafts)
     news_collection.apply_window(report, {"from": "2026-11-22", "until": "2026-12-21T22:00:00+08:00"})
     assert [item.title for item in report.items] == ["Story 1", "Story 4", "Story 5", "Story 6"]
     assert [row["url"] for row in report.excluded] == [article(2)["url"], article(3)["url"]]
@@ -310,7 +370,110 @@ def test_partial_tool_delivery_keeps_all_submitted_articles():
         )
     stream = "\n".join(json.dumps(event) for event in events)
     decoded = pi.decode(stream, 50)
-    assert [a["title"] for a in decoded.payload["items"]] == ["Story 1", "updated", "Story 3"]
+    assert [a["title"] for a in decoded.records("items", "url")] == ["Story 1", "updated", "Story 3"]
     assert not decoded.payload["more"]
     partial = pi.decode(stream + '\n{"type":', 50, partial=True)
-    assert partial.interrupted and len(partial.payload["items"]) == 3
+    assert partial.interrupted and len(partial.records("items", "url")) == 3
+
+
+def test_pi_final_news_reaches_both_apis_with_original_precision(api, monkeypatch):
+    day = today() - timedelta(days=3)
+    local_day = day + timedelta(days=1)
+    rows = [
+        article(1, delivery="final", published_at=f"{day}T18:30:00Z"),
+        article(2, delivery="final", published_on=str(day)),
+        article(3, delivery="final"),
+    ]
+    calls = []
+
+    def model(skill, context):
+        calls.append(skill)
+        assert skill == "industry-news"
+        return pi.Report({"items": rows}, pages={r["url"]: "original" for r in rows})
+
+    monkeypatch.setattr(pi, "run", model)
+    run = execute(api)
+    assert run["state"] == "done" and calls == ["industry-news"]
+    expected = [f"{local_day} 02:30", str(day), None]
+    assert [r["publication_display"] for r in run["result"]["items"]] == expected
+    for root in ["/admin/news", "/v1/news"]:
+        entries = ok(api.get(root))["items"]
+        assert [r["publication_display"] for r in entries] == expected
+        for row in entries:
+            detail = ok(api.get(f"{root}/{row['id']}"))
+            assert detail["publication_display"] == row["publication_display"]
+            assert detail["url"] == row["url"]
+            assert detail["body_image"] in detail["markdown"]
+    assert entries[1]["published_at"] is None
+    assert entries[2]["published_at"] is entries[2]["published_on"] is None
+
+
+def test_pi_only_requests_an_editor_for_its_draft(api, monkeypatch):
+    final, draft = article(1, delivery="final"), article(2, delivery="draft")
+
+    def model(skill, context):
+        if skill == "news-editor":
+            assert [c["draft"]["url"] for c in context["candidates"]] == [draft["url"]]
+            raise pi.ResearchError("provider_error")
+        return pi.Report(
+            {"items": [final, draft]}, pages={r["url"]: "original" for r in [final, draft]}
+        )
+
+    monkeypatch.setattr(pi, "run", model)
+    run = execute(api)
+    assert run["result"]["outcome"] == "partial" and run["result"]["added"] == 1
+    assert run["result"]["unresolved"][0]["url"] == draft["url"]
+    assert [r["url"] for r in ok(api.get("/v1/news"))["items"]] == [final["url"]]
+
+
+def test_later_automatic_timestamp_fills_a_gap_but_never_replaces_manual_edits(api, monkeypatch):
+    entries = [article(i, delivery="final") for i in (1, 2)]
+    monkeypatch.setattr(
+        pi,
+        "run",
+        lambda *a: pi.Report({"items": entries}, pages={entry["url"]: "original" for entry in entries}),
+    )
+    ids = execute(api)["result"]["article_ids"]
+    path = "/admin/news/" + str(ids[1])
+    edited = ok(
+        api.patch(path, json={"expected_version": 1, "title": "人工保留", "published_at": None})
+    )
+    for row in entries:
+        row["published_on"] = str(today())
+    result = execute(api)["result"]
+    assert result["added"] == 0 and result["duplicates"] == 2
+    assert ok(api.get("/admin/news/" + str(ids[0])))["published_on"] == str(today())
+    assert ok(api.get(path)) == edited
+
+
+def test_bad_time_does_not_block_a_valid_sibling_or_get_a_guessed_timezone(api, monkeypatch):
+    monkeypatch.setenv("PI_CORRECTIONS", "0")
+    entries = [
+        article(1, delivery="final", published_at=f"{today()}T09:00:00"),
+        article(2, delivery="final", published_on=str(today())),
+    ]
+    monkeypatch.setattr(
+        pi,
+        "run",
+        lambda *a: pi.Report({"items": entries}, pages={entry["url"]: "original" for entry in entries}),
+    )
+    run = execute(api)
+    assert run["result"]["added"] == 1 and run["result"]["outcome"] == "partial"
+    assert run["result"]["unresolved"][0]["url"] == entries[0]["url"]
+
+
+def test_editor_receives_metadata_and_feed_without_choosing_date_in_code(monkeypatch):
+    from app.agents import news_images
+
+    item = article(5)
+    raw = pi.Report({}, pages={item["url"]: "article"})
+    report = news_agent.SourcedBulletin(items=[item])
+    html = b"""<html><head><meta property="article:published_time" content="2026-12-02T10:30:00Z">
+    <script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-12-02",
+    "dateModified":"2026-12-20"}</script></head><body></body></html>"""
+    feed = {item["url"]: {"published": "Wed, 02 Dec 2026 10:30:00 GMT"}}
+    raw.record(item["url"], html.decode())
+    catalog = news_images.catalog(report.items, feed, raw)
+    info = catalog.dates[item["url"]]
+    assert [r["field"] for r in info] == ["feed.published", "article:published_time", "datePublished"]
+    assert report.items[0].published_at is report.items[0].published_on is None

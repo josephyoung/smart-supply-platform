@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from app import contracts as res
 from app.api import content, news, pricing, products, tasks
+from app.domain import news_card
 from app.storage.db import DB, ROOT, one
 
 app = FastAPI(title="智能供应链平台后端", version="1.0.0")
@@ -67,7 +68,7 @@ def ready(conn: DB):
     migrations = sorted(p.name for p in (ROOT / "migrations").glob("*.sql"))
     if not all(one(conn, "SELECT 1 FROM migration WHERE name=%s", (v,)) for v in migrations):
         raise HTTPException(503, "migrate_first")
-    if not (ROOT / "assets/rack.webp").is_file():
+    if not (ROOT / news_card.DEFAULT.lstrip("/")).is_file():
         raise HTTPException(503, "missing_default_image")
     return {"status": "ready", "revision": migrations[-1]}
 

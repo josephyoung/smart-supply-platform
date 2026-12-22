@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from app.agents import pi, research
+from app.agents import pi, resources
 from app.jobs import worker
 from app.storage.db import ROOT, db, today
 
@@ -70,17 +70,24 @@ def test_agent_task_lifecycle(api, monkeypatch):
     assert job(api) == ident
     assert execute(api, ident)["state"] == "done"
     assert seen[0]["product"]["sku"] == "h100" and "第1次" in seen[0]["instruction"]
-    assert ok(api.get(PRICES))[2]["reference_usd"] == "120.00"
+    prior = ok(api.get(PRICES))[2]
+    assert prior["reference_usd"] == "120.00"
     configure(api, 2)
-    assert ok(api.get(PRICES))[2]["reference_usd"] is None
+    retained = ok(api.get(PRICES))[2]
+    assert retained["reference_usd"] == "120.00"
+    assert retained["quote_rule_version"] == prior["rule_version"] == 2
+    assert retained["rule_version"] == 3
     execute(api, job(api, {**SKU, "preview": True}))
-    assert ok(api.get(PRICES))[2]["reference_usd"] is None
+    assert ok(api.get(PRICES))[2] == retained
+    assert ok(api.get("/v1/products/h100/references"))[2]["collected_at"] == prior["collected_at"]
     ok(api.patch(PRICES, json={"changes": {"EUROPE": {"expected_version": 0, "value": "200"}}}))
     execute(api, job(api))
     assert "第2次" in seen[-1]["instruction"]
     assert ok(api.get(PRICES))[2]["reference_usd"] == "200.00"
     ok(api.patch(PRICES, json={"changes": {"EUROPE": {"expected_version": 1, "mode": "auto"}}}))
-    assert ok(api.get(PRICES))[2]["reference_usd"] == "120.00"
+    replaced = ok(api.get(PRICES))[2]
+    assert replaced["reference_usd"] == "120.00"
+    assert replaced["quote_rule_version"] == replaced["rule_version"] == 3
     monkeypatch.setattr(pi, "run", lambda *a: offer("700", "CNY"))
     execute(api, job(api))
     ok(api.put("/admin/fx/" + str(today()), json={"rate": "7", "expected_version": 0}))
@@ -101,7 +108,11 @@ def test_agent_task_lifecycle(api, monkeypatch):
         lambda *a: pi.Report({"status": "missing", "reason": "只有整机"}, pages={URL: "whole server"}),
     )
     assert execute(api, retry)["state"] == "done"
-    assert ok(api.get(PRICES))[2]["status"] == "missing"
+    retained = ok(api.get(PRICES))[2]
+    assert retained["status"] == "fresh" and retained["refresh_status"] == "missing"
+    assert retained["needs_refresh"] and retained["reference_usd"] == "100.00"
+    assert retained["collected_at"] == row["collected_at"] and retained["failure"] is None
+    assert ok(api.get(PRICES + "/EUROPE/history"))[0]["state"] == "missing"
 
 
 def test_rule_race_evidence_and_expiry(api, monkeypatch):
@@ -158,7 +169,7 @@ def test_native_receipt_isolation():
     assert set(result.pages) == {URL, url2}
 
 
-def test_news_worker_and_rss(api, monkeypatch, approve_news):
+def test_news_worker_and_rss(api, monkeypatch):
     cat = ok(api.post("/admin/news-categories", json={"name": "新类", "description": "新描述"}))
     selected = []
 
@@ -190,7 +201,7 @@ def test_news_worker_and_rss(api, monkeypatch, approve_news):
             return (ROOT / "assets/inspection.webp").read_bytes()
         return f'<rss version="2.0"><channel><item><guid isPermaLink="false">guid-1</guid><link>{URL}</link><title>Real news</title><enclosure url="https://example.org/image" length="1" type="image/webp"/></item></channel></rss>'.encode()
 
-    monkeypatch.setattr(research, "fetch", feed)
+    monkeypatch.setattr(resources, "fetch", feed)
     source = ok(
         api.post(
             "/admin/news-sources",

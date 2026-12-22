@@ -15,6 +15,21 @@ MAX_BYTES = 8 * 1024 * 1024
 FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp", "GIF": "image/gif"}
 
 
+def usable_source(data):
+    if not data or len(data) > MAX_BYTES:
+        return False
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in FORMATS or image.width * image.height > 25_000_000:
+                return False
+            if image.width < 96 or image.height < 64:
+                return False
+            image.load()
+        return True
+    except (ValueError, OSError, Image.DecompressionBombError):
+        return False
+
+
 def save_image(conn, data, name, origin):
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "image_too_large")

@@ -6,22 +6,25 @@ import os
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import timedelta
+from uuid import uuid4
 
 import httpx
 import psycopg
 from fastapi import HTTPException
 
-from app.agents import pi, research
-from app.api.tasks import schedule
-from app.domain import fx
-from app.domain.prices import AREAS, adopted
+from app.agents import bulletin, market, pi, rates, usage
+from app.domain import fx, prices
 from app.jobs import news_collection
-from app.storage.db import as_json, db, lock, many, one, today
+from app.jobs.context import prepare, settings
+from app.jobs.scheduling import HEARTBEAT_SECONDS, can_continue, ensure_market_rates, heartbeat, tick
+from app.storage.db import as_json, db, lock, many, one
 
-SKILL = {"fx": "fx-rate", "market": "gpu-reference-price", "news": "industry-news"}
+SKILL = {"fx": rates.SKILL, "market": market.SKILL, "news": bulletin.SKILL}
 
 
 def claim_batch(*, combine=True):
+    # The optional independent review can use a second model budget.
+    budget = pi.time_budget()
     with db() as conn:
         # Group only fresh jobs. Retries and expired leases run independently.
         lock(conn, "supply-claim")
@@ -35,14 +38,15 @@ def claim_batch(*, combine=True):
             ), targets AS (
                 SELECT r.id FROM run r, first f WHERE r.id=f.id OR (
                    %s AND f.kind='market' AND r.kind=f.kind AND r.sku=f.sku
-                   AND r.preview=f.preview AND r.prompt_version=f.prompt_version
+                   AND r.model_revision=f.model_revision AND r.preview=f.preview AND r.prompt_version=f.prompt_version
                    AND r.prompt_override IS NOT DISTINCT FROM f.prompt_override AND r.state='queued' AND r.attempts=0 AND f.attempts=0
                 ) FOR UPDATE OF r SKIP LOCKED
             )
             UPDATE run SET state='running',lease=gen_random_uuid(),attempts=attempts+1,
                 deadline=now()+%s,started=clock_timestamp()
-            WHERE id IN (SELECT id FROM targets) RETURNING *""",
-            (combine, timedelta(seconds=pi.time_budget() + 240)),
+            WHERE id IN (SELECT id FROM targets) RETURNING *,
+                (SELECT token_budget FROM collection_settings WHERE id) AS token_budget""",
+            (combine, timedelta(seconds=max(budget + 240, 2 * budget + 60))),
         )
 
 
@@ -51,106 +55,51 @@ def claim():
     return jobs[0] if jobs else None
 
 
-def settings(conn, job):
-    profile = one(conn, "SELECT * FROM agent_prompt WHERE kind=%s FOR SHARE", (job["kind"],))
-    if not profile or profile["version"] != job["prompt_version"]:
-        return None
-    market = job["kind"] == "market"
-    if market:
-        row = one(conn, "SELECT * FROM market_rule WHERE region=%s FOR SHARE", (job["target"],))
-        item = one(
-            conn,
-            "SELECT sku,name,series,specs FROM product WHERE sku=%s AND active FOR SHARE",
-            (job["sku"],),
-        )
-        if not item:
-            return None
-    elif job["kind"] == "fx":
-        if job["target"] != today().isoformat():
-            return None
-        row = one(conn, "SELECT * FROM fx_schedule WHERE id FOR UPDATE")
-    else:
-        row = one(conn, "SELECT * FROM news_source WHERE id=%s FOR SHARE", (job["target"],))
-    if not row or (job["kind"] != "fx" and not row["enabled"]) or row["version"] != job["version"]:
-        return None
-    row["task_instruction"] = job["prompt_override"] or profile["instruction"]
-    return (row, item if market else None)
-
-
-def prepare(job):
-    with db() as conn:
-        spec = settings(conn, job)
-        if not spec:
-            return None
-        rule, item = spec
-        if item:
-            identity = (job["sku"], job["target"], job["version"])
-            prev = one(
-                conn,
-                """SELECT evidence->'quote'->>'url' AS url FROM observation
-                WHERE sku=%s AND region=%s AND state='quoted' AND rule_version=%s
-                ORDER BY id DESC LIMIT 1""",
-                identity,
-            )
-            # Only URLs seen by Pi. Historical prices and page text are not evidence.
-            prior = one(
-                conn,
-                """SELECT coalesce(result->'read_urls',result->'prior_attempt'->'read_urls') AS links
-                FROM run WHERE kind='market' AND sku=%s AND target=%s AND version=%s
-                AND state='failed' AND preview=%s AND prompt_version=%s
-                AND prompt_override IS NOT DISTINCT FROM %s AND finished>now()-interval '7 days'
-                ORDER BY finished DESC LIMIT 1""",
-                (*identity, job["preview"], job["prompt_version"], job["prompt_override"]),
-            )
-            currencies = many(
-                conn, "SELECT currency FROM cross_rate WHERE day=%s ORDER BY currency", (today(),)
-            )
-            context = {
-                "product": item,
-                "convertible_currencies": ["USD", "CNY", *(r["currency"] for r in currencies)],
-                "region_id": rule["region"],
-                "region": AREAS[rule["region"]],
-                "instruction": rule["instruction"],
-                "previous_url": prev and prev["url"],
-                "previous_links": (job["result"].get("read_urls") or (prior and prior["links"]) or [])[
-                    :16
-                ],
-                "retry_reason": job["result"].get("reason"),
-            }
-        elif job["kind"] == "fx":
-            context = {"day": job["target"], "timezone": "Asia/Shanghai"}
-        else:
-            context = {
-                **news_collection.window(conn, job, rule),
-                "source": rule["name"],
-                "kind": rule["kind"],
-                "url": rule["url"],
-                "instruction": rule["instruction"],
-                "categories": many(
-                    conn, "SELECT id,name,description FROM category WHERE enabled ORDER BY sort,seq"
-                ),
-                "themes": ["rack.webp", "inspection.webp", "warehouse.webp", "exhibit.webp"],
-            }
-        context["task_instruction"] = rule["task_instruction"]
-    return rule, item, context
-
-
 def investigate(job, context, rule):
     feed = {}
     kind = job["kind"]
     if kind == "news":
         return news_collection.investigate(job, context, rule)
-    report, raw = research.research(SKILL[kind], context, feed)
+    report, raw = (market if kind == "market" else rates).collect(context)
     data = report.model_dump(mode="json")
     assets = []
     if kind == "fx" and report.status == "quoted":
-        data.update(fx.convert(report.rates))
+        if not context.get("cross_currency"):
+            data.update(fx.convert(report.rates))
+        if report.omitted_rates:
+            data["outcome"] = "partial"
     return data, raw, assets, feed
+
+
+def needs_market_followup(job, result, failed):
+    """Pi owns the research decision. Only interrupted batch transport is recovered separately."""
+    if job["kind"] != "market" or not can_continue(job):
+        return False
+    # A completed delivery is terminal. Continuations belong to open tasks.
+    if not failed and result.get("status") == "missing" and result.get("request_followup"):
+        return True
+    if result.get("batch_size", 0) < 2:
+        return False
+    if failed:
+        return result.get("reason") not in {
+            "rate_limited",
+            "search_rate_limited",
+            "provider_error",
+            "missing_model_configuration",
+            "install_pi_runtime",
+            "skill_not_found",
+            "invalid_search_configuration",
+            "no_search_provider",
+            "token_budget_exhausted",
+        }
+    # A submitted regional answer stands even if another region was interrupted.
+    return False
 
 
 def finish(job, prepared, result, started, assets=None, feed=None, failed=False):
     persisting = time.monotonic()
     with db() as conn:
+        usage.persist(conn)
         current = settings(conn, job)
         owned = one(
             conn,
@@ -160,67 +109,42 @@ def finish(job, prepared, result, started, assets=None, feed=None, failed=False)
         if not owned:
             return
         result["prompt_version"] = job["prompt_version"]
+        if prices.publication_pending(result, job["target"]):
+            result.update(
+                outcome="partial",
+                status="review_pending",
+                agent_reason=result.get("reason"),
+                reason=result["review"].get("error", "review_incomplete"),
+            )
+            # A draft is available for diagnosis/retry, never as a live offer.
+            result["draft"] = {k: result.pop(k) for k in ("quote", "sample") if k in result}
+            result["request_followup"] = False
         state = "failed" if failed else "done"
-        if not current or not prepared or current[1] != prepared[1]:
+        if not current or not prepared or current[1] != prepared.product:
             state = "cancelled"
             result = {"reason": "configuration_changed"}
-        elif (
-            failed
-            and result.get("batch_size", 0) > 1
-            and job["attempts"] == 1
-            and result["reason"]
-            not in (
-                "rate_limited",
-                "search_rate_limited",
-                "provider_error",
-                "missing_model_configuration",
-                "install_pi_runtime",
-            )
-        ):
-            conn.execute(
-                """UPDATE run SET state='queued',lease=NULL,deadline=NULL,result=%s WHERE id=%s""",
-                (as_json(result), job["id"]),
-            )
-            return
+        elif needs_market_followup(job, result, failed):
+            state = "queued"
         elif job["kind"] == "news":
-            result["window"] = prepared[2]["window"]
+            result["window"] = prepared.context["window"]
             if failed:
                 result["more"] = True
-                result["unresolved"] = prepared[2]["unresolved"]
-                result["continuation"] = prepared[2].get("continuation") or ""
+                result["unresolved"] = prepared.context["unresolved"]
+                result["continuation"] = prepared.context.get("continuation") or ""
             state = news_collection.finish(conn, job, result, assets, feed)
+            state = news_collection.continuation_state(job, result, state, prepared.context)
         elif not job["preview"]:
             if job["kind"] == "market":
-                last = one(
-                    conn,
-                    """SELECT 1 FROM observation WHERE sku=%s AND region=%s AND collected_at>%s""",
-                    (job["sku"], job["target"], job["started"]),
-                )
-                if not last:
-                    fixing = adopted(conn, today())
-                    result["fx_at_collection"] = fixing
-                    currency = (result.get("quote") or {}).get("currency")
-                    if currency and currency not in ("CNY", "USD"):
-                        result["cross_at_collection"] = one(
-                            conn,
-                            "SELECT * FROM cross_rate WHERE day=%s AND currency=%s",
-                            (fixing["day"], currency),
-                        )
-                    conn.execute(
-                        """INSERT INTO observation(sku,region,rule_version,state,evidence,expires)
-                    VALUES(%s,%s,%s,%s,%s,clock_timestamp()+%s)""",
-                        (
-                            job["sku"],
-                            job["target"],
-                            job["version"],
-                            "failed" if failed else result["status"],
-                            as_json(result),
-                            timedelta(hours=current[0]["valid_hours"]),
-                        ),
-                    )
+                prices.save(conn, job, current[0], result, failed)
             elif job["kind"] == "fx":
                 fx.save(conn, job, current[0], result)
-        if job["result"].get("batch_size"):
+        if meter := usage.current():
+            result["usage"] = meter
+        if result.get("request_followup") and state != "queued" and not can_continue(job):
+            result["continuation_stopped"] = (
+                "token_budget_exhausted" if usage.remaining() == 0 else "followup_budget_exhausted"
+            )
+        if job["result"]:
             result["prior_attempt"] = job["result"]
         result.update(
             elapsed_ms=round((time.monotonic() - started) * 1000),
@@ -228,16 +152,20 @@ def finish(job, prepared, result, started, assets=None, feed=None, failed=False)
             queued_ms=round((job["started"] - job["created"]).total_seconds() * 1000),
         )
         conn.execute(
-            """UPDATE run SET state=%s,result=%s,finished=clock_timestamp(),lease=NULL,
+            """UPDATE run SET state=%s,result=%s,finished=CASE WHEN %s THEN NULL ELSE clock_timestamp() END,lease=NULL,
             deadline=NULL WHERE id=%s""",
-            (state, as_json(result), job["id"]),
+            (state, as_json(result), state == "queued", job["id"]),
         )
 
 
 def metrics(raw):
     return {
+        "skill_revision": raw.skill_revision,
+        **({"review": raw.review} if raw.review else {}),
         "calls": raw.calls,
         "read_urls": list(raw.pages),
+        "unread_urls": raw.unread_urls(),
+        "interrupted": raw.interrupted,
         "pi_elapsed_ms": raw.elapsed_ms,
         "startup_ms": raw.startup_ms,
         "model_wait_ms": raw.model_wait_ms,
@@ -248,8 +176,25 @@ def metrics(raw):
     }
 
 
+def failure_info(exc, raw=None):
+    """Record technical diagnostics and the explanation supplied by Pi separately."""
+    if raw is None:
+        calls = getattr(exc, "trace", [])
+        raw = pi.Report({}, calls=calls, skill_revision=getattr(exc, "skill_revision", "") or "")
+        raw.pages = {url: "" for call in calls for url in call.get("read_urls", [])}
+    details = metrics(raw)
+    details["reason"] = str(exc) if isinstance(exc, pi.ResearchError) else type(exc).__name__
+    if getattr(exc, "source", None):
+        details["source_check"] = exc.source
+    if getattr(exc, "detail", None):
+        details["agent_reason"] = exc.detail
+    return details
+
+
+@usage.measure()
 def process_one(job):
     started = time.monotonic()
+    usage.inherit(job.get("result"), job.get("token_budget"))
     prepared = prepare(job)
     if not prepared:
         finish(job, None, {}, started)
@@ -269,16 +214,9 @@ def process_one(job):
         psycopg.Error,
         httpx.HTTPError,
     ) as exc:
-        reason = str(exc) if isinstance(exc, pi.ResearchError) else type(exc).__name__
-        logging.getLogger(__name__).warning("Job %s failed: %s", job["id"], reason)
-        calls = getattr(exc, "trace", [])
-        details = {
-            "reason": reason,
-            "calls": calls,
-            "read_urls": list(
-                dict.fromkeys(url for call in calls for url in call.get("read_urls", []))
-            ),
-        }
+        details = failure_info(exc)
+        details["skill"] = SKILL[job["kind"]]
+        logging.getLogger(__name__).warning("Job %s failed: %s", job["id"], details["reason"])
         finish(job, prepared, details, started, failed=True)
     return True
 
@@ -288,9 +226,11 @@ def once():
     return bool(job and process_one(job))
 
 
+@usage.measure()
 def process_batch(jobs):
     if len(jobs) == 1:
         return process_one(jobs[0])
+    usage.inherit(None, jobs[0].get("token_budget"))
     started = time.monotonic()
     ready = []
     for job in jobs:
@@ -303,69 +243,82 @@ def process_batch(jobs):
         return
     if len(ready) == 1:
         return process_one(ready[0][0])
-    if any(plan[1] != ready[0][1][1] for _, plan in ready):
+    if any(plan.product != ready[0][1].product for _, plan in ready):
         for job, _ in ready:
             finish(job, None, {}, started)
         return
     try:
-        results, raw = research.price_batch([plan[2] for _, plan in ready])
+        results, raw = market.price_batch([plan.context for _, plan in ready])
     except (pi.ResearchError, ValueError, OSError) as exc:
         failure = exc if isinstance(exc, pi.ResearchError) else pi.ResearchError(type(exc).__name__)
         results = {j["target"]: failure for j, _ in ready}
-        raw = pi.Report({}, calls=failure.trace, elapsed_ms=round((time.monotonic() - started) * 1000))
+        raw = pi.Report(
+            {},
+            calls=failure.trace,
+            skill_revision=failure.skill_revision or "",
+            elapsed_ms=round((time.monotonic() - started) * 1000),
+        )
         raw.pages = {url: "" for call in raw.calls for url in call.get("read_urls", [])}
-    info = {**metrics(raw), "batch_size": len(ready), "skill": "gpu-reference-price"}
+    info = {"batch_size": len(ready), "skill": market.SKILL}
     for job, plan in ready:
         result = results[job["target"]]
-        if isinstance(result, pi.ResearchError):
-            finish(job, plan, {**info, "reason": str(result)}, started, failed=True)
-        else:
-            finish(job, plan, {**info, **result.model_dump(mode="json")}, started)
+        failed = isinstance(result, pi.ResearchError)
+        details = (
+            failure_info(result, raw) if failed else {**metrics(raw), **result.model_dump(mode="json")}
+        )
+        try:
+            finish(job, plan, {**info, **details}, started, failed=failed)
+        except psycopg.Error as exc:
+            # Each job owns its own transaction and lease. The database will
+            # release a failed lease on expiry. Persist the remaining regions now.
+            logging.getLogger(__name__).warning(
+                "Region %s not committed (%s)", job["id"], type(exc).__name__
+            )
 
 
-def tick():
+def process_on_demand(jobs):
+    """Consume submitted requests with their currency dependencies, without polling timers."""
+    first = jobs[0]
+    if first["preview"] or first["kind"] == "news":
+        return process_batch(jobs)
+    if first["kind"] == "market":
+        with db() as conn:
+            ensure_market_rates(conn)
+    process_batch(jobs)
+    # The original currency may only be known after the first quotation arrives.
     with db() as conn:
-        for kind in ("fx", "market", "news"):
-            schedule(conn, kind, due_only=True)
         ensure_market_rates(conn)
 
 
-def ensure_market_rates(conn):
-    """One shared FX lookup for a new collection, independent of the daily timer."""
-    day = today()
-    # An in-flight or finished FX lookup covers every market job already queued.
-    # Don't spin when today's fixing has not been published. Manual rates win in fx.save.
-    needed = one(
-        conn,
-        """SELECT 1 FROM run m
-           WHERE m.kind='market' AND NOT m.preview AND m.state IN ('queued','running')
-             AND (NOT EXISTS (SELECT 1 FROM fx WHERE day=%s)
-                  OR NOT EXISTS (SELECT 1 FROM cross_rate WHERE day=%s AND origin='auto'))
-             AND NOT EXISTS (
-                 SELECT 1 FROM run f WHERE f.kind='fx' AND NOT f.preview AND f.target=%s
-                     AND (f.state IN ('queued','running') OR f.finished >= m.created)
-             ) LIMIT 1""",
-        (day, day, day.isoformat()),
-    )
-    if needed:
-        schedule(conn, "fx")
-
-
-def serve(concurrency):
-    if not 1 <= concurrency <= 8:
-        raise ValueError("SUPPLY_WORKERS must be between 1 and 8")
+def serve(concurrency, *, queue_only=False):
+    if concurrency < 1:
+        raise ValueError("SUPPLY_WORKERS must be positive")
+    process = process_on_demand
+    worker_id = uuid4()
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         running = set()
         next_tick = 0
         while True:
             if time.monotonic() >= next_tick:
-                tick()
-                next_tick = time.monotonic() + 5
+                try:
+                    manual = heartbeat(worker_id, queue_only)
+                    process = process_on_demand if manual else process_batch
+                    if not queue_only and not manual:
+                        tick()
+                except psycopg.Error as exc:
+                    logging.getLogger(__name__).warning(
+                        "Scheduler unavailable (%s)", type(exc).__name__
+                    )
+                next_tick = time.monotonic() + HEARTBEAT_SECONDS
             while len(running) < concurrency:
-                jobs = claim_batch()
+                try:
+                    jobs = claim_batch()
+                except psycopg.Error as exc:
+                    logging.getLogger(__name__).warning("Queue unavailable (%s)", type(exc).__name__)
+                    break
                 if not jobs:
                     break
-                running.add(pool.submit(process_batch, jobs))
+                running.add(pool.submit(process, jobs))
             if not running:
                 time.sleep(1)
                 continue
@@ -379,9 +332,15 @@ def serve(concurrency):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--once", action="store_true", help="Process one queued job without scheduling")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true", help="Process one queued job without scheduling")
+    mode.add_argument(
+        "--queue-only",
+        action="store_true",
+        help="Consume submitted jobs and required rates without running timers",
+    )
     args = parser.parse_args()
     if args.once:
         once()
     else:
-        serve(int(os.getenv("SUPPLY_WORKERS", "3")))
+        serve(int(os.getenv("SUPPLY_WORKERS", "3")), queue_only=args.queue_only)

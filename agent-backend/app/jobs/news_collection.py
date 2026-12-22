@@ -3,14 +3,16 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from itertools import batched
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
+from psycopg import DataError, IntegrityError
 from pydantic import ValidationError
 
-from app.agents import news_editor, pi, research
-from app.domain import media, news
+from app.agents import bulletin, pi, resources
+from app.agents.runtime import Attachment
+from app.domain import news, news_card
+from app.jobs.scheduling import can_continue
 from app.storage.db import db, lock, many, one
 
 BJ = ZoneInfo("Asia/Shanghai")
@@ -24,13 +26,30 @@ def window(conn, job, rule):
         conn,
         """SELECT started,result->'window' AS span,result->'unresolved' AS pending,
         result->>'outcome' AS outcome,result->>'continuation' AS continuation FROM run
-        WHERE kind='news' AND target=%s AND version=%s AND prompt_version=%s
+        WHERE kind='news' AND target=%s AND version BETWEEN %s AND %s AND prompt_version BETWEEN %s AND %s
         AND NOT preview AND news_backfill_days IS NOT DISTINCT FROM %s
         AND state IN ('done','failed')
         AND result ? 'window' ORDER BY started DESC LIMIT 1""",
-        (rule["id"], job["version"], job["prompt_version"], override),
+        (
+            rule["id"],
+            rule["scan_version"],
+            job["version"],
+            rule["prompt_scan_version"],
+            job["prompt_version"],
+            override,
+        ),
     )
     end = job["started"].astimezone(BJ)
+    # A follow-up requested by Pi belongs to the exact same task and time span.
+    attempt = job.get("result") or {}
+    if attempt.get("window"):
+        previous = {
+            "span": attempt["window"],
+            "pending": attempt.get("unresolved", []),
+            "continuation": attempt.get("continuation"),
+            "outcome": "partial",
+        }
+        end = datetime.fromisoformat(attempt["window"]["until"])
     start = end.date() - timedelta(days=(override or rule["backfill_days"]) - 1)
     mode = "backfill"
     retry = []
@@ -46,9 +65,9 @@ def window(conn, job, rule):
             mode = "resume"
     known = many(
         conn,
-        """SELECT title,url FROM article WHERE url IS NOT NULL
+        """SELECT title,url,published_at,published_on FROM article WHERE url IS NOT NULL
         AND (collected_at >= %s OR published_at >= %s OR published_on >= %s)
-        ORDER BY collected_at DESC NULLS LAST,id DESC LIMIT 200""",
+        ORDER BY collected_at DESC NULLS LAST,id DESC""",
         (start, start, start),
     )
     return {
@@ -58,9 +77,10 @@ def window(conn, job, rule):
             "timezone": "Asia/Shanghai",
             "mode": mode,
         },
-        "known_articles": known,
+        "known_articles": Attachment(known),
         "unresolved": retry,
         "continuation": previous["continuation"] if mode == "resume" else "",
+        "excluded": attempt.get("excluded", []),
     }
 
 
@@ -106,13 +126,17 @@ def investigate(job, context, rule):
     feed = {}
     duplicates = 0
     if rule["kind"] == "rss":
-        entries = research.feed(rule["url"])
+        entries = resources.feed(rule["url"])
         with db() as conn:
-            feed = {
-                url: entry
-                for url, entry in entries.items()
-                if not news.existing(conn, rule["id"], entry["id"], url.split("#", 1)[0])
-            }
+            for url, entry in entries.items():
+                existing = news.existing(conn, rule["id"], entry["id"], url.split("#", 1)[0])
+                # A later feed edition may supply the original after a text-only release.
+                if (
+                    not existing
+                    or (entry["images"] and news.automatic_image(conn, existing))
+                    or (entry.get("published") and news.can_enrich_time(existing))
+                ):
+                    feed[url] = entry
         duplicates = len(entries) - len(feed)
     data = {
         "window": context["window"],
@@ -138,18 +162,23 @@ def investigate(job, context, rule):
         local = dict(chunk)
         request = {**context, "feed": local} if local else context
         try:
-            report, receipt = research.research("industry-news", request, local)
+            report, receipt = bulletin.collect(request, local)
             if report.items:
                 if not renew(job):
                     raise pi.ResearchError("lease_lost", receipt.calls)
-                news_editor.review(request, report, receipt)
+                catalog = bulletin.prepare_news(request, report, receipt, local)
                 apply_window(report, context["window"])
         except pi.ResearchError as exc:
             raw.calls.extend(exc.trace)
+            raw.skill_revision = exc.skill_revision or raw.skill_revision
             data.update(more=True, reason=str(exc))
-            data["unresolved"].extend(context["unresolved"])
-            data["continuation"] = context.get("continuation") or ""
+            if exc.detail:
+                data["agent_reason"] = exc.detail
+            if not data["continuation"]:
+                data["continuation"] = context.get("continuation") or ""
             break
+        raw.skill_revision = receipt.skill_revision
+        raw.interrupted |= receipt.interrupted
         raw.calls.extend(receipt.calls)
         raw.pages.update({url: "" for url in receipt.pages})
         raw.elapsed_ms += receipt.elapsed_ms
@@ -163,6 +192,8 @@ def investigate(job, context, rule):
             data["continuation"] += report.continuation + "\n"
         data["recovered"] += report.recovered
         data["more"] |= report.more
+        if report.request_followup and report.more:
+            data["request_followup"] = True
         if report.repair_error:
             data["repair_error"] = report.repair_error
         if report.reason:
@@ -172,15 +203,21 @@ def investigate(job, context, rule):
                 known = {
                     item.url
                     for item in report.items
-                    if news.existing(
-                        conn, rule["id"], local.get(item.url, {}).get("id"), item.url.split("#", 1)[0]
+                    if (
+                        row := news.existing(
+                            conn,
+                            rule["id"],
+                            local.get(item.url, {}).get("id"),
+                            item.url.split("#", 1)[0],
+                        )
                     )
+                    and not news.automatic_image(conn, row)
                 }
 
-            def images(item, known=known, local=local, receipt=receipt):
+            def images(item, known=known, catalog=catalog):
                 if item.url in known:
                     return []
-                return list(research.illustration(item, local.get(item.url, {}), receipt))
+                return list(resources.illustration(item, catalog))
 
             with ThreadPoolExecutor(max_workers=3) as pool:
                 for group in batched(report.items, 12):
@@ -212,20 +249,46 @@ def store_item(conn, job, item, files, feed):
     link = item["url"]
     external = feed.get(link, {}).get("id") or link.split("#")[0]
     existing = news.existing(conn, job["target"], external, link.split("#")[0])
-    pictures = []
-    if not existing:
-        for data in files:
-            try:
-                pictures.append(media.save_image(conn, data, "news-image", "source")["url"])
-            except HTTPException:
-                continue
-    theme = (
-        media.resolve(conn, "assets/" + Path(item.get("theme") or "rack.webp").name) or media.DEFAULT
-    )
-    cover = pictures[0] if pictures else theme
-    body_image = pictures[1] if len(pictures) > 1 else cover
-    alt = item["alt"].replace("]", "").replace("\n", " ") if pictures else "平台主题配图"
-    markdown = f"## 摘要\n\n{item['summary']}\n\n## 正文\n\n![{alt}]({body_image})\n\n{item['body']}"
+    alternatives = []
+    if existing:
+        if (
+            news.can_enrich_time(existing)
+            and existing["source_id"] == job["target"]
+            and existing["url"] == link.split("#")[0]
+            and (
+                item.get("published_at") or (item.get("published_on") and not existing["published_on"])
+            )
+        ):
+            conn.execute(
+                """UPDATE article SET published_at=%s,published_on=%s,publication_note=%s,
+                version=version+1,updated=now() WHERE id=%s AND version=1""",
+                (
+                    item.get("published_at"),
+                    item.get("published_on"),
+                    item.get("publication_note"),
+                    existing["id"],
+                ),
+            )
+            existing = news.existing(conn, job["target"], external, link.split("#")[0])
+        if files and news.replace_image(conn, existing, files):
+            existing = news.existing(conn, job["target"], external, link.split("#")[0])
+            item["image_origin"] = "source"
+        else:
+            item["image_origin"] = "preserved"
+        # Keep recording incoming source revisions without replacing the owner's edits.
+        cover = existing["cover"]
+        alt = existing["alt"] or "资讯配图"
+        body_image = news.present(conn, existing, False)["body_image"]
+    else:
+        pictures = news.save_photos(conn, files)
+        cover = pictures[0] if pictures else news_card.save(conn, item["title"], item["source_name"])
+        body_image = pictures[1] if len(pictures) > 1 else cover
+        alternatives = pictures[2:]
+        alt = (item.get("alt") or "原文配图") if pictures else news_card.LABEL
+        item["image_origin"] = "source" if pictures else "news-card"
+    if item["image_origin"] == "source":
+        item["saved_image_urls"] = [data.url for data in files if getattr(data, "url", None)]
+    markdown = f"## 摘要\n\n{item['summary']}\n\n## 正文\n\n{news.image_markup(alt, body_image)}\n\n{item['body']}"
     story = news.Story(
         source_id=job["target"],
         external_id=external,
@@ -242,7 +305,7 @@ def store_item(conn, job, item, files, feed):
         visible=item["publish"],
         cover=cover,
     )
-    return news.insert(conn, story, agent=True)
+    return news.insert(conn, story, agent=True, alternatives=alternatives)
 
 
 def finish(conn, job, result, assets, feed):
@@ -253,6 +316,10 @@ def finish(conn, job, result, assets, feed):
     result.setdefault("discovered", len(result["items"]))
     result.setdefault("recovered", 0)
     result.update(added=0, article_ids=[])
+    for item in result["items"]:
+        item["publication_display"] = news.publication_display(
+            item.get("published_at"), item.get("published_on")
+        )
     if not job["preview"] and result["items"]:
         lock(conn, "news")
         for index, (item, files) in enumerate(zip(result["items"], assets, strict=True)):
@@ -260,7 +327,7 @@ def finish(conn, job, result, assets, feed):
                 # One malformed Markdown entry must not roll back its siblings.
                 with conn.transaction():
                     ident, added = store_item(conn, job, item, files, feed)
-            except (HTTPException, ValidationError) as exc:
+            except (HTTPException, ValidationError, DataError, IntegrityError) as exc:
                 code = exc.detail if isinstance(exc, HTTPException) else "invalid_article_fields"
                 issue = {"index": index, "reason": code, "url": item["url"], "title": item["title"]}
                 result["omitted"].append(issue)
@@ -285,3 +352,32 @@ def finish(conn, job, result, assets, feed):
             )
             return "failed"
     return "done"
+
+
+def continuation_state(job, result, state, context):
+    """Continue an unfinished scan without losing the first delivery or saving it twice."""
+    cursor = (result.get("continuation") or "").strip()
+    if (
+        can_continue(job)
+        and result.get("more")
+        and cursor
+        and cursor != (context.get("continuation") or "").strip()
+        and (state == "failed" or result.get("request_followup") or result.get("interrupted"))
+    ):
+        state = "queued"
+
+    prior = job.get("result") or {}
+    if not prior.get("accepted"):
+        return state
+    # First delivery was committed before requeuing. Merge receipts, not DB writes.
+    for key in ("read_urls", "article_ids"):
+        result[key] = list(dict.fromkeys([*prior.get(key, []), *result.get(key, [])]))
+    for key in ("added", "duplicates", "discovered", "recovered"):
+        result[key] += prior.get(key, 0)
+    items = {item["url"]: item for item in [*prior["items"], *result["items"]]}
+    result["items"] = list(items.values())
+    result["accepted"] = len(items) if job["preview"] else len(result["article_ids"])
+    if state == "failed":
+        result["outcome"] = "partial"
+        return "done"
+    return state

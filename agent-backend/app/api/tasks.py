@@ -1,4 +1,4 @@
-from datetime import time, timedelta
+from datetime import date, time, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -6,8 +6,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import Field, HttpUrl, model_validator
 
 from app import contracts as res
+from app.agents import usage
 from app.domain import fx
 from app.domain.prices import Region
+from app.jobs.scheduling import cancel_active, health, schedule
 from app.storage.db import (
     DB,
     Form,
@@ -20,7 +22,6 @@ from app.storage.db import (
     key,
     lock,
     many,
-    one,
     today,
 )
 
@@ -87,6 +88,53 @@ class NewsRun(StartRun):
     )
 
 
+class EditCollectionSettings(Form):
+    expected_version: Version
+    scheduler_enabled: bool | None = Field(
+        None, description="关闭后不再扫描定时任务，保留人工采集及其必要的汇率查询。"
+    )
+    token_budget: int | None = Field(
+        None,
+        gt=0,
+        le=9223372036854775807,
+        description="每批模型 Token 预算，按已报告用量在回合间生效。传 null 恢复部署配置。",
+    )
+
+
+@admin.get("/collection-settings", response_model=res.CollectionSettings)
+def collection_settings(conn: DB):
+    return get(conn, "SELECT * FROM collection_settings WHERE id")
+
+
+@admin.patch("/collection-settings", response_model=res.CollectionSettings)
+def edit_collection_settings(body: EditCollectionSettings, conn: DB):
+    lock(conn, "scheduler")
+    old = get(conn, "SELECT * FROM collection_settings WHERE id FOR UPDATE")
+    check(old, body.expected_version)
+    enabled = old["scheduler_enabled"] if body.scheduler_enabled is None else body.scheduler_enabled
+    budget = body.token_budget if "token_budget" in body.model_fields_set else old["token_budget"]
+    if (enabled, budget) == (old["scheduler_enabled"], old["token_budget"]):
+        return old
+    return get(
+        conn,
+        """UPDATE collection_settings SET scheduler_enabled=%s,token_budget=%s,
+        version=version+1 WHERE id RETURNING *""",
+        (enabled, budget),
+    )
+
+
+@admin.get("/collection-health", response_model=res.CollectionHealth)
+def collection_health(conn: DB):
+    """仅查询采集进程和到期情况。queue_only 只处理已入队任务及相关换算。"""
+    return health(conn)
+
+
+@admin.get("/agent-usage", response_model=res.AgentUsage)
+def agent_usage(conn: DB, day: date | None = None):
+    """按北京时间汇总已有的 Pi 计量。合批调用按唯一计量标识去重。"""
+    return usage.daily(conn, day or today())
+
+
 @admin.get("/agent-prompts", response_model=res.Items[res.AgentPrompt])
 def prompts(conn: DB):
     return {"items": many(conn, "SELECT * FROM agent_prompt ORDER BY kind")}
@@ -109,16 +157,11 @@ def edit_prompt(kind: Kind, body: EditPrompt, conn: DB):
         return old
     row = get(
         conn,
-        """UPDATE agent_prompt SET instruction=%s, version=version+1, updated=now()
+        """UPDATE agent_prompt SET instruction=%s, version=version+1, scan_version=version+1, updated=now()
                       WHERE kind=%s RETURNING *""",
         (value, kind),
     )
-    conn.execute(
-        """UPDATE run SET state='cancelled',finished=now(),lease=NULL,deadline=NULL,
-                    result='{"reason":"configuration_changed"}'
-                    WHERE kind=%s AND state IN ('queued','running')""",
-        (kind,),
-    )
+    cancel_active(conn, kind)
     return row
 
 
@@ -141,6 +184,7 @@ def edit_fx_schedule(body: EditSchedule, conn: DB):
     if row["last_day"] == day:
         day += timedelta(days=1)
     row["due"] = fx.at(day, row["at_local"]) if row["enabled"] else None
+    cancel_active(conn, "fx")
     return get(
         conn,
         """UPDATE fx_schedule SET enabled=%(enabled)s,at_local=%(at_local)s,
@@ -163,9 +207,14 @@ def save(conn, ident, body, create=False):
           VALUES(%(id)s,%(name)s,%(kind)s,%(url)s,%(instruction)s,%(interval_minutes)s,%(enabled)s,%(backfill_days)s) RETURNING *""",
             values,
         )
+    cancel_active(conn, "news", ident)
     return get(
         conn,
-        """UPDATE news_source SET name=%(name)s,kind=%(kind)s,url=%(url)s,instruction=%(instruction)s,
+        """UPDATE news_source SET
+        scan_version=CASE WHEN (name,kind,url,instruction,backfill_days) IS DISTINCT FROM
+            (%(name)s,%(kind)s,%(url)s,%(instruction)s,%(backfill_days)s)
+            THEN version+1 ELSE scan_version END,
+        name=%(name)s,kind=%(kind)s,url=%(url)s,instruction=%(instruction)s,
         interval_minutes=%(interval_minutes)s,enabled=%(enabled)s,backfill_days=%(backfill_days)s,version=version+1,due=now() WHERE id=%(id)s RETURNING *""",
         values,
     )
@@ -187,98 +236,18 @@ def update_source(ident: str, body: EditSource, conn: DB):
     check(old, body.expected_version)
     values = {k: old[k] for k in Source.model_fields}
     values.update(body.model_dump(exclude_unset=True, exclude={"expected_version"}))
-    return save(conn, ident, Source(**values))
+    incoming = Source(**values)
+    if all(value == old[key] for key, value in incoming.model_dump(mode="json").items()):
+        return old
+    return save(conn, ident, incoming)
 
 
 @admin.delete("/news-sources/{ident}", response_model=res.Deleted)
 def delete_source(ident: str, expected_version: Version, conn: DB):
     check(get(conn, "SELECT * FROM news_source WHERE id=%s FOR UPDATE", (ident,)), expected_version)
+    cancel_active(conn, "news", ident)
     conn.execute("DELETE FROM news_source WHERE id=%s", (ident,))
     return {"deleted": True}
-
-
-def enqueue(conn, kind, target, version, sku, preview, prompt_version, draft, backfill_days=None):
-    args = (kind, target, version, sku, preview, prompt_version, draft)
-    row = one(
-        conn,
-        """INSERT INTO run(kind,target,version,sku,preview,prompt_version,prompt_override,news_backfill_days)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-        ON CONFLICT DO NOTHING RETURNING id""",
-        (*args, backfill_days),
-    )
-    if not row:
-        row = get(
-            conn,
-            """SELECT id,news_backfill_days FROM run WHERE kind=%s AND target=%s AND version=%s
-          AND sku IS NOT DISTINCT FROM %s AND preview=%s AND prompt_version=%s
-          AND prompt_override IS NOT DISTINCT FROM %s AND state IN ('queued','running')""",
-            args,
-        )
-        if backfill_days is not None and backfill_days != row["news_backfill_days"]:
-            raise HTTPException(409, "news_collection_in_progress")
-    return row["id"]
-
-
-def schedule(
-    conn, kind, target=None, sku=None, preview=False, due_only=False, draft=None, backfill_days=None
-):
-    lock(conn, "scheduler")
-    version = prompt(kind, conn)["version"]
-    if kind == "fx":
-        entry = get(conn, "SELECT *,due<=now() AS ready FROM fx_schedule WHERE id FOR UPDATE")
-        if due_only and not entry["ready"]:
-            return {"job_id": None, "job_ids": []}
-        day = today()
-        ident = enqueue(conn, kind, day.isoformat(), entry["version"], None, preview, version, draft)
-        if due_only:
-            conn.execute(
-                """UPDATE fx_schedule SET due=%s,
-                misses=CASE WHEN (due AT TIME ZONE 'Asia/Shanghai')::date < %s THEN 0 ELSE misses END WHERE id""",
-                (fx.at(day + timedelta(days=1), entry["at_local"]), day),
-            )
-        return {"job_id": ident, "job_ids": [ident]}
-    if kind == "market":
-        entries = many(
-            conn,
-            "SELECT *,region AS target FROM market_rule WHERE enabled AND instruction<>'' ORDER BY region FOR UPDATE",
-        )
-        products = many(conn, "SELECT sku FROM product WHERE active ORDER BY seq")
-        names = [r["sku"] for r in products if sku is None or r["sku"] == sku]
-        if sku and not names:
-            raise HTTPException(404, "unknown_or_inactive_product")
-    else:
-        entries = many(
-            conn, "SELECT *,id AS target FROM news_source WHERE enabled ORDER BY id FOR UPDATE"
-        )
-        names = [None]
-    ids = []
-    instant = get(conn, "SELECT now() AS instant")["instant"]
-    for entry in entries:
-        if target and entry["target"] != target or due_only and entry["due"] > instant:
-            continue
-        for name in names:
-            ids.append(
-                enqueue(
-                    conn,
-                    kind,
-                    entry["target"],
-                    entry["version"],
-                    name,
-                    preview,
-                    version,
-                    draft,
-                    backfill_days,
-                )
-            )
-        if due_only:
-            table, primary = ("market_rule", "region") if kind == "market" else ("news_source", "id")
-            conn.execute(
-                f"UPDATE {table} SET due=now()+ interval '1 minute'*interval_minutes WHERE {primary}=%s",
-                (entry["target"],),
-            )
-    if not ids and not due_only:
-        raise HTTPException(409, "no_enabled_target_or_rule")
-    return {"job_id": ids[0] if ids else None, "job_ids": ids}
 
 
 @admin.post("/fx-runs", status_code=202, response_model=res.Submitted)
@@ -307,7 +276,7 @@ def start_news(body: NewsRun, conn: DB):
 def runs(conn: DB, offset: Offset = 0, limit: Limit = 50):
     return {
         "items": many(
-            conn, "SELECT * FROM run ORDER BY created DESC LIMIT %s OFFSET %s", (limit, offset)
+            conn, "SELECT * FROM run ORDER BY created DESC,id DESC LIMIT %s OFFSET %s", (limit, offset)
         )
     }
 
@@ -321,7 +290,11 @@ def status(ident: UUID, conn: DB):
 def retry(ident: UUID, conn: DB):
     job = status(ident, conn)
     if job["state"] != "failed" and not (
-        job["kind"] == "news" and job["result"].get("outcome") == "partial"
+        job["state"] == "done"
+        and (
+            job["result"].get("outcome") == "partial"
+            or (job["kind"] in ("fx", "market") and job["result"].get("status") == "missing")
+        )
     ):
         raise HTTPException(409, "failed_run_required")
     return schedule(

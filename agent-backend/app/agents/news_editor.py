@@ -3,19 +3,17 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field, ValidationError, model_validator
+from pydantic import AwareDatetime, BaseModel, ValidationError, model_validator
 
-from . import pi
+from . import news_images, pi, source_review
 
 
 class Decision(BaseModel):
     index: int
     action: Literal["include", "exclude", "recheck"]
     reason: str
-    published_at: AwareDatetime | None = Field(
-        description="仅确知时刻和时区时提交 ISO 8601 时间，否则明确填 null"
-    )
-    published_on: date | None = Field(description="仅能核实日期时提交 YYYY-MM-DD，否则明确填 null")
+    published_at: AwareDatetime | None
+    published_on: date | None
     publication_note: str | None = None
     title: str | None = None
     source_name: str | None = None
@@ -23,6 +21,8 @@ class Decision(BaseModel):
     body: str | None = None
     category_id: str | None = None
     publish: bool | None = None
+    image_indexes: list[int] | None = None
+    alt: str | None = None
 
     @model_validator(mode="after")
     def precision(self):
@@ -33,17 +33,28 @@ class Decision(BaseModel):
 
 class Review(BaseModel):
     decisions: list[Decision]
-    more: bool = Field(description="还有未调查的相关线索或栏目")
+    more: bool
     continuation: str = ""
 
 
-def assess(context, report, raw):
+def assess(context, report, raw, catalog):
     candidates = []
     for index, item in enumerate(report.items):
         text = raw.pages.get(item.url, "")
-        if len(text) > 12000:
-            text = text[:9500] + "\n[…]\n" + text[-2400:]
-        candidates.append({"index": index, "draft": item.model_dump(mode="json"), "source_text": text})
+        if len(text) > 6500:
+            source = text
+            text = source_review.source_text(source, item.evidence)
+            if "<html" not in source.lower() and source[-850:] not in text:
+                text += "\n[…]\n" + source[-850:]
+        candidates.append(
+            {
+                "index": index,
+                "draft": item.model_dump(mode="json", exclude_none=True),
+                "source_text": text,
+                "publication_metadata": catalog.dates.get(item.url, []),
+                "image_candidates": news_images.candidates(catalog.images.get(item.url, [])),
+            }
+        )
     request = {
         **{k: v for k, v in context.items() if k not in ("feed", "response_schema")},
         "candidates": candidates,
@@ -54,22 +65,25 @@ def assess(context, report, raw):
     return pi.run("news-editor", request)
 
 
-def review(context, report, raw):
+def review(context, report, raw, catalog):
     if not report.items:
         return
     error = "editorial_decision_missing"
     decisions = {}
     try:
-        receipt = assess(context, report, raw)
+        receipt = assess(context, report, raw, catalog)
         raw.calls.extend(receipt.calls)
-        raw.pages.update(receipt.pages)
+        for url, text in receipt.pages.items():
+            raw.record(url, text)
         raw.model_wait_ms += receipt.model_wait_ms
         raw.elapsed_ms += receipt.elapsed_ms
         raw.startup_ms += receipt.startup_ms
-        report.more |= bool(receipt.payload.get("more") or receipt.interrupted)
-        report.continuation = receipt.payload.get("continuation") or ""
-        rows = receipt.payload.get("decisions")
-        for row in rows if isinstance(rows, list) else []:
+        report.more |= bool(
+            receipt.payload.get("more") or receipt.payload.get("continuation") or receipt.interrupted
+        )
+        report.continuation = receipt.payload.get("continuation") or report.continuation
+        rows = receipt.records("decisions", "index")
+        for row in rows:
             if not isinstance(row, dict):
                 continue
             # Pi can also return a JSON patch without a tool call. Omission in a
@@ -84,6 +98,15 @@ def review(context, report, raw):
             ):
                 draft = report.items[index]
                 times.update(published_at=draft.published_at, published_on=draft.published_on)
+            # Optional image metadata must never discard an otherwise usable article.
+            if "image_indexes" in row:
+                selections = row.get("image_indexes")
+                row = {
+                    **row,
+                    "image_indexes": [v for v in selections if type(v) is int]
+                    if isinstance(selections, list)
+                    else [],
+                }
             try:
                 choice = Decision.model_validate({**times, **row})
             except ValidationError:
@@ -99,7 +122,12 @@ def review(context, report, raw):
         code = error
         if choice:
             if choice.action == "include":
-                patch = choice.model_dump(exclude={"index", "action", "reason"}, exclude_none=True)
+                patch = choice.model_dump(
+                    exclude={"index", "action", "reason", "image_indexes"}, exclude_none=True
+                )
+                if choice.image_indexes is not None:
+                    options = catalog.images.get(item.url, [])
+                    patch["image_urls"] = news_images.selected(options, choice.image_indexes)
                 # Publication precision is the editor's, even if the draft had a clock time.
                 times = choice.model_dump(mode="json")
                 patch.update(

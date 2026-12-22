@@ -6,34 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
 
-from app.agents import news_editor, pi
 from app.main import app
 from app.storage.db import migrate
-
-
-@pytest.fixture
-def approve_news(monkeypatch):
-    """Editorial response for tests concerned only with discovery or storage."""
-
-    def approve(context, report, raw):
-        return pi.Report(
-            {
-                "decisions": [
-                    {
-                        "index": i,
-                        "action": "include",
-                        "reason": "verified",
-                        "published_at": item.published_at,
-                        "published_on": item.published_on,
-                        "publication_note": item.publication_note,
-                    }
-                    for i, item in enumerate(report.items)
-                ],
-                "more": False,
-            }
-        )
-
-    monkeypatch.setattr(news_editor, "assess", approve)
 
 
 def pytest_addoption(parser):

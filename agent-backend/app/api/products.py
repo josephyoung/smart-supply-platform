@@ -45,6 +45,7 @@ class Quote(Form):
 class Product(Form):
     sku: str = Field(default_factory=key, pattern=r"^[A-Za-z0-9_-]{1,80}$")
     name: Text
+    brand: str = Field(default="", max_length=300)
     series: Text
     intro: str = ""
     unit: Text = "台"
@@ -68,6 +69,7 @@ class Product(Form):
 
 class Edit(Quote):
     name: Text | None = None
+    brand: str | None = Field(default=None, max_length=300)
     series: Text | None = None
     intro: str | None = None
     unit: Text | None = None
@@ -95,6 +97,12 @@ def product(conn, sku, editing=False):
     )
 
 
+def search_terms(row):
+    return " ".join(
+        (row["brand"], row["name"], row["series"], row["sku"], *row["specs"].values())
+    ).casefold()
+
+
 def show(row, admin=False):
     item = {**row, "platform_price_cny": money(row["platform_price_cny"])}
     item.pop("seq")
@@ -111,6 +119,7 @@ def persist(conn, item, creating):
         raise HTTPException(422, "invalid_product_image")
     values = (
         item.name,
+        item.brand.strip(),
         item.series,
         item.unit,
         item.intro,
@@ -125,13 +134,13 @@ def persist(conn, item, creating):
     )
     if creating:
         conn.execute(
-            """INSERT INTO product(name,series,unit,intro,specs,image,active,domestic,overseas,
-        domestic_location,overseas_location,sku) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            """INSERT INTO product(name,brand,series,unit,intro,specs,image,active,domestic,overseas,
+        domestic_location,overseas_location,sku) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             values,
         )
     else:
         conn.execute(
-            """UPDATE product SET name=%s,series=%s,unit=%s,intro=%s,specs=%s,image=%s,active=%s,
+            """UPDATE product SET name=%s,brand=%s,series=%s,unit=%s,intro=%s,specs=%s,image=%s,active=%s,
             domestic=%s,overseas=%s,domestic_location=%s,overseas_location=%s,version=version+1,
             updated=now() WHERE sku=%s""",
             values,
@@ -159,11 +168,7 @@ def products(conn: DB, q: str = "", offset: Offset = 0, limit: Limit = 100):
     return {
         "day": today(),
         **paginate(
-            [
-                show(r, True)
-                for r in rows
-                if q.strip().casefold() in (r["name"] + " " + r["series"]).casefold()
-            ],
+            [show(r, True) for r in rows if q.strip().casefold() in search_terms(r)],
             offset,
             limit,
         ),
@@ -183,7 +188,19 @@ def update(sku: str, body: Edit, conn: DB):
     data.update(body.model_dump(exclude_unset=True, exclude={"expected_version"}))
     if row["owner_floor_cny"] is not None and data["owner_floor_cny"] is None:
         raise HTTPException(422, "floor_cannot_be_cleared")
-    return persist(conn, Product(**data), False)
+    saved = persist(conn, Product(**data), False)
+    if saved["model_revision"] != row["model_revision"] and all(
+        saved[k] == row[k] for k in ("unit", "brand", "specs")
+    ):
+        # A catalogue rename preserves the owner's explicit pricing for the same
+        # SKU. Changed hardware or sales units require a new manual entry.
+        conn.execute(
+            """INSERT INTO manual_price(sku,region,mode,amount,version,updated,model_revision)
+            SELECT sku,region,mode,amount,version,updated,%s FROM manual_price
+            WHERE sku=%s AND model_revision=%s""",
+            (saved["model_revision"], sku, row["model_revision"]),
+        )
+    return saved
 
 
 @admin.put("/products/{sku}/daily-quote", response_model=res.OwnerProduct)
@@ -214,12 +231,19 @@ def series(conn: DB):
 
 
 def card(row, refs):
-    amounts = [Decimal(r["reference_usd"]) for r in refs if r["reference_usd"] is not None]
+    priced = [r for r in refs if r["reference_usd"] is not None]
+    lowest = min(
+        priced,
+        key=lambda r: (Decimal(r["reference_usd"]), r["needs_refresh"]),
+        default=None,
+    )
     return {
         **show(row),
-        "global_reference_min_usd": money(min(amounts)) if amounts else None,
-        "reference_count": len(amounts),
-        "starting_at": len(amounts) > 1,
+        "global_reference_min_usd": lowest["reference_usd"] if lowest else None,
+        "global_reference_min_needs_refresh": lowest["needs_refresh"] if lowest else False,
+        "global_reference_min_collected_at": lowest["collected_at"] if lowest else None,
+        "reference_count": len(priced),
+        "starting_at": len(priced) > 1 or any(r.get("reference_usd_max") for r in priced),
     }
 
 
@@ -237,7 +261,7 @@ def catalogue(
     rows = many(conn, SELECT + " WHERE p.active ORDER BY p.seq", (day,))
     matches = []
     for row in rows:
-        keyword = f"NVIDIA {row['name']} {row['series']}".casefold()
+        keyword = search_terms(row)
         if series and row["series"] != series or not all(t in keyword for t in q.casefold().split()):
             continue
         if stock == "any" and not (row["domestic"] or row["overseas"]):
@@ -257,8 +281,8 @@ def catalogue(
         conn,
         """SELECT greatest(
       (SELECT max(updated) FROM product WHERE active),
-      (SELECT max(manual_price.updated) FROM manual_price JOIN product USING(sku) WHERE active),
-      (SELECT max(collected_at) FROM observation JOIN product USING(sku) WHERE active),
+      (SELECT max(manual_price.updated) FROM manual_price JOIN product USING(sku,model_revision) WHERE active),
+      (SELECT max(collected_at) FROM observation JOIN product USING(sku,model_revision) WHERE active),
       (SELECT max(adopted) FROM fx WHERE day=%s)
     ) AS changed""",
         (day,),

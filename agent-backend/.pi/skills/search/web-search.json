@@ -1,0 +1,53 @@
+{
+  "searchRouting": {
+    "providers": [
+      "openai",
+      "brave",
+      "tavily",
+      "searxng",
+      "bocha",
+      "baizhi",
+      "zai",
+      "keenable",
+      "exa",
+      "parallel-mcp",
+      "duckduckgo",
+      "degoog"
+    ],
+    "useCurrentModel": false,
+    "fallbackOn": [
+      "unsupported",
+      "transient",
+      "quota",
+      "network",
+      "invalid-response",
+      "empty",
+      "domain-miss"
+    ]
+  },
+  "fetchRouting": {
+    "allowRemoteHostedProviders": false,
+    "providers": [
+      "http"
+    ]
+  },
+  "searchProvider": [
+    "openai",
+    "brave",
+    "tavily",
+    "searxng",
+    "bocha",
+    "baizhi",
+    "zai",
+    "keenable",
+    "exa",
+    "parallel-mcp"
+  ],
+  "remoteFetchRouting": {
+    "providers": [
+      "http",
+      "jina"
+    ],
+    "allowRemoteHostedProviders": true
+  }
+}

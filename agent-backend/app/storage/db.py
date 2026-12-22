@@ -77,16 +77,21 @@ def paginate(items, offset, limit):
     return {"total": len(items), "items": items[offset : offset + limit]}
 
 
+def apply_migrations(conn):
+    """Apply changes inside the caller's transaction so a failed preflight can roll back."""
+    lock(conn, "migration")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS migration (name text PRIMARY KEY, applied timestamptz DEFAULT now())"
+    )
+    for path in sorted((ROOT / "migrations").glob("*.sql")):
+        if not one(conn, "SELECT 1 FROM migration WHERE name=%s", (path.name,)):
+            conn.execute(path.read_text(encoding="utf8"))
+            conn.execute("INSERT INTO migration(name) VALUES (%s)", (path.name,))
+
+
 def migrate():
     with db() as conn:
-        lock(conn, "migration")
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS migration (name text PRIMARY KEY, applied timestamptz DEFAULT now())"
-        )
-        for path in sorted((ROOT / "migrations").glob("*.sql")):
-            if not one(conn, "SELECT 1 FROM migration WHERE name=%s", (path.name,)):
-                conn.execute(path.read_text(encoding="utf8"))
-                conn.execute("INSERT INTO migration(name) VALUES (%s)", (path.name,))
+        apply_migrations(conn)
 
 
 if __name__ == "__main__":

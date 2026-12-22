@@ -706,13 +706,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "CN_MAINLAND",
-                    "NORTH_AMERICA",
-                    "EUROPE",
-                    "APAC_EX_CN"
-                  ],
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
                 },
                 {
                   "type": "null"
@@ -980,6 +976,23 @@
         ],
         "summary": "Rules",
         "operationId": "rules_admin_market_rules_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -990,13 +1003,63 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
+        }
+      },
+      "post": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Create Region",
+        "description": "创建区域。标识永久保留，默认停用，可在区域规则中配置和启用。",
+        "operationId": "create_region_admin_market_rules_post",
         "security": [
           {
             "HTTPBearer": []
           }
-        ]
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRegion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule-Output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       },
       "patch": {
         "tags": [
@@ -1004,15 +1067,20 @@
         ],
         "summary": "Edit Rules",
         "operationId": "edit_rules_admin_market_rules_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Rules"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -1035,12 +1103,67 @@
               }
             }
           }
-        },
+        }
+      }
+    },
+    "/admin/market-rules/{region}": {
+      "delete": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Archive Region",
+        "description": "停止并归档区域，保留历史。通过 PATCH archived=false 恢复。",
+        "operationId": "archive_region_admin_market_rules__region__delete",
         "security": [
           {
             "HTTPBearer": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "region",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+              "title": "Region"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule-Output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/admin/products/{sku}/references": {
@@ -1180,13 +1303,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "enum": [
-                "CN_MAINLAND",
-                "NORTH_AMERICA",
-                "EUROPE",
-                "APAC_EX_CN"
-              ],
               "type": "string",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
               "title": "Region"
             }
           },
@@ -2813,6 +2932,159 @@
         }
       }
     },
+    "/admin/collection-settings": {
+      "get": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Collection Settings",
+        "operationId": "collection_settings_admin_collection_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionSettings"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Edit Collection Settings",
+        "operationId": "edit_collection_settings_admin_collection_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCollectionSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/collection-health": {
+      "get": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Collection Health",
+        "description": "仅查询采集进程和到期情况。queue_only 只处理已入队任务及相关换算。",
+        "operationId": "collection_health_admin_collection_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionHealth"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/agent-usage": {
+      "get": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Agent Usage",
+        "description": "按北京时间汇总已有的 Pi 计量。合批调用按唯一计量标识去重。",
+        "operationId": "agent_usage_admin_agent_usage_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentUsage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/agent-prompts": {
       "get": {
         "tags": [
@@ -3597,6 +3869,66 @@
         ],
         "title": "AgentPrompt"
       },
+      "AgentUsage": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "metered_groups": {
+            "type": "integer",
+            "title": "Metered Groups"
+          },
+          "budget_reached_groups": {
+            "type": "integer",
+            "title": "Budget Reached Groups"
+          },
+          "task_records_without_meter": {
+            "type": "integer",
+            "title": "Task Records Without Meter"
+          },
+          "unreported_calls": {
+            "type": "integer",
+            "title": "Unreported Calls"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage"
+          },
+          "by_skill": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "By Skill"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "metered_groups",
+          "budget_reached_groups",
+          "task_records_without_meter",
+          "unreported_calls",
+          "usage",
+          "by_skill"
+        ],
+        "title": "AgentUsage"
+      },
       "Applied": {
         "properties": {
           "id": {
@@ -3692,6 +4024,18 @@
             ],
             "title": "Published On",
             "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "publication_display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Display",
+            "description": "发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。"
           },
           "collected_at": {
             "anyOf": [
@@ -3864,6 +4208,14 @@
             "type": "string",
             "title": "Sku"
           },
+          "model_revision": {
+            "type": "integer",
+            "title": "Model Revision"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -3975,11 +4327,31 @@
                 "type": "null"
               }
             ],
-            "title": "Global Reference Min Usd"
+            "title": "Global Reference Min Usd",
+            "description": "可展示的区域美元参考价最低值，含待更新报价。"
+          },
+          "global_reference_min_needs_refresh": {
+            "type": "boolean",
+            "title": "Global Reference Min Needs Refresh",
+            "description": "最低参考价是否待更新。"
+          },
+          "global_reference_min_collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Global Reference Min Collected At",
+            "description": "最低参考价的原采集时间，手动价或无价时为空。"
           },
           "reference_count": {
             "type": "integer",
-            "title": "Reference Count"
+            "title": "Reference Count",
+            "description": "有美元参考价的区域数，含待更新报价。"
           },
           "starting_at": {
             "type": "boolean",
@@ -3989,6 +4361,8 @@
         "type": "object",
         "required": [
           "sku",
+          "model_revision",
+          "brand",
           "name",
           "series",
           "intro",
@@ -4004,6 +4378,8 @@
           "updated",
           "platform_price_cny",
           "global_reference_min_usd",
+          "global_reference_min_needs_refresh",
+          "global_reference_min_collected_at",
           "reference_count",
           "starting_at"
         ],
@@ -4212,16 +4588,13 @@
       "Changes": {
         "properties": {
           "changes": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Manual"
+            "patternProperties": {
+              "^[A-Za-z0-9][A-Za-z0-9_-]*$": {
+                "$ref": "#/components/schemas/Manual"
+              }
             },
             "propertyNames": {
-              "enum": [
-                "CN_MAINLAND",
-                "NORTH_AMERICA",
-                "EUROPE",
-                "APAC_EX_CN"
-              ]
+              "minLength": 1
             },
             "type": "object",
             "minProperties": 1,
@@ -4234,6 +4607,98 @@
           "changes"
         ],
         "title": "Changes"
+      },
+      "CollectionHealth": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "offline",
+              "queue_only",
+              "scheduled"
+            ],
+            "title": "Mode"
+          },
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerStatus"
+            },
+            "type": "array",
+            "title": "Workers"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running"
+          },
+          "overdue_regions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Overdue Regions"
+          },
+          "interval_exceeds_validity": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Interval Exceeds Validity"
+          },
+          "overdue_sources": {
+            "type": "integer",
+            "title": "Overdue Sources"
+          },
+          "fx_due": {
+            "type": "boolean",
+            "title": "Fx Due"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "workers",
+          "queued",
+          "running",
+          "overdue_regions",
+          "interval_exceeds_validity",
+          "overdue_sources",
+          "fx_due"
+        ],
+        "title": "CollectionHealth"
+      },
+      "CollectionSettings": {
+        "properties": {
+          "scheduler_enabled": {
+            "type": "boolean",
+            "title": "Scheduler Enabled"
+          },
+          "token_budget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Budget"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scheduler_enabled",
+          "token_budget",
+          "version"
+        ],
+        "title": "CollectionSettings"
       },
       "Copy": {
         "properties": {
@@ -4353,6 +4818,14 @@
             "type": "string",
             "title": "Sku"
           },
+          "model_revision": {
+            "type": "integer",
+            "title": "Model Revision"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -4464,11 +4937,31 @@
                 "type": "null"
               }
             ],
-            "title": "Global Reference Min Usd"
+            "title": "Global Reference Min Usd",
+            "description": "可展示的区域美元参考价最低值，含待更新报价。"
+          },
+          "global_reference_min_needs_refresh": {
+            "type": "boolean",
+            "title": "Global Reference Min Needs Refresh",
+            "description": "最低参考价是否待更新。"
+          },
+          "global_reference_min_collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Global Reference Min Collected At",
+            "description": "最低参考价的原采集时间，手动价或无价时为空。"
           },
           "reference_count": {
             "type": "integer",
-            "title": "Reference Count"
+            "title": "Reference Count",
+            "description": "有美元参考价的区域数，含待更新报价。"
           },
           "starting_at": {
             "type": "boolean",
@@ -4488,6 +4981,8 @@
         "type": "object",
         "required": [
           "sku",
+          "model_revision",
+          "brand",
           "name",
           "series",
           "intro",
@@ -4503,6 +4998,8 @@
           "updated",
           "platform_price_cny",
           "global_reference_min_usd",
+          "global_reference_min_needs_refresh",
+          "global_reference_min_collected_at",
           "reference_count",
           "starting_at",
           "references",
@@ -4533,6 +5030,47 @@
           "section"
         ],
         "title": "Draft"
+      },
+      "EditCollectionSettings": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version"
+          },
+          "scheduler_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Enabled",
+            "description": "关闭后不再扫描定时任务，保留人工采集及其必要的汇率查询。"
+          },
+          "token_budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Budget",
+            "description": "每批模型 Token 预算，按已报告用量在回合间生效。传 null 恢复部署配置。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "EditCollectionSettings"
       },
       "EditPrompt": {
         "properties": {
@@ -4794,6 +5332,18 @@
             ],
             "title": "Published On",
             "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "publication_display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Display",
+            "description": "发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。"
           },
           "collected_at": {
             "anyOf": [
@@ -5132,6 +5682,196 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HistoricalQuote": {
+        "properties": {
+          "merchant": {
+            "type": "string",
+            "title": "Merchant"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "source_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Role"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "tax_shipping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Shipping"
+          },
+          "source_quoted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Quoted At"
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Collected At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "original_amount": {
+            "type": "string",
+            "title": "Original Amount"
+          },
+          "original_amount_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount Max"
+          },
+          "original_currency": {
+            "type": "string",
+            "title": "Original Currency"
+          },
+          "reference_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Usd"
+          },
+          "reference_usd_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Usd Max"
+          },
+          "reference_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Cny"
+          },
+          "reference_cny_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Cny Max"
+          },
+          "conversion_status": {
+            "type": "string",
+            "title": "Conversion Status"
+          },
+          "cross_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrossRate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "merchant",
+          "source_url",
+          "source_role",
+          "unit",
+          "availability",
+          "condition",
+          "tax_shipping",
+          "source_quoted_at",
+          "collected_at",
+          "expires_at",
+          "original_amount",
+          "original_amount_max",
+          "original_currency",
+          "reference_usd",
+          "reference_usd_max",
+          "reference_cny",
+          "reference_cny_max",
+          "conversion_status",
+          "cross_rate"
+        ],
+        "title": "HistoricalQuote",
+        "description": "待更新的上次成功报价。原币、来源和采集时间保持不变，双币金额按本次查询的采用汇率换算。"
+      },
       "Import": {
         "properties": {
           "content": {
@@ -5244,6 +5984,18 @@
             ],
             "title": "Published On",
             "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "publication_display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Display",
+            "description": "发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。"
           },
           "collected_at": {
             "anyOf": [
@@ -5713,6 +6465,18 @@
             "title": "Published On",
             "description": "仅能核实日期时的来源发布日期，不补零点"
           },
+          "publication_display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Display",
+            "description": "发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。"
+          },
           "collected_at": {
             "anyOf": [
               {
@@ -5920,12 +6684,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "CN_MAINLAND",
-                  "NORTH_AMERICA",
-                  "EUROPE",
-                  "APAC_EX_CN"
-                ]
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
               },
               {
                 "type": "null"
@@ -6064,7 +6824,7 @@
           "cross_rate"
         ],
         "title": "MarketSample",
-        "description": "附带条件的公开参考样本，和当前单件采购价分开返回。"
+        "description": "补充参考样本，和主参考价分开返回。"
       },
       "Media": {
         "properties": {
@@ -6155,6 +6915,65 @@
         ],
         "title": "Migrated"
       },
+      "NewRegion": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort"
+          },
+          "instruction": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Instruction",
+            "default": ""
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "interval_minutes": {
+            "type": "integer",
+            "maximum": 43200.0,
+            "minimum": 1.0,
+            "title": "Interval Minutes",
+            "default": 360
+          },
+          "valid_hours": {
+            "type": "integer",
+            "maximum": 8760.0,
+            "minimum": 1.0,
+            "title": "Valid Hours",
+            "default": 48
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+            "title": "Region"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "region"
+        ],
+        "title": "NewRegion"
+      },
       "NewsRun": {
         "properties": {
           "preview": {
@@ -6211,6 +7030,10 @@
             "type": "integer",
             "title": "Id"
           },
+          "model_revision": {
+            "type": "integer",
+            "title": "Model Revision"
+          },
           "sku": {
             "type": "string",
             "title": "Sku"
@@ -6246,6 +7069,7 @@
         "type": "object",
         "required": [
           "id",
+          "model_revision",
           "sku",
           "region",
           "rule_version",
@@ -6261,6 +7085,14 @@
           "sku": {
             "type": "string",
             "title": "Sku"
+          },
+          "model_revision": {
+            "type": "integer",
+            "title": "Model Revision"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
           },
           "name": {
             "type": "string",
@@ -6379,6 +7211,8 @@
         "type": "object",
         "required": [
           "sku",
+          "model_revision",
+          "brand",
           "name",
           "series",
           "intro",
@@ -6445,7 +7279,20 @@
                 "type": "null"
               }
             ],
-            "title": "Reference Usd"
+            "title": "Reference Usd",
+            "description": "美元单价，区间报价时为起价。"
+          },
+          "reference_usd_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Usd Max",
+            "description": "美元区间上限，单价时为空。"
           },
           "reference_cny": {
             "anyOf": [
@@ -6456,7 +7303,19 @@
                 "type": "null"
               }
             ],
-            "title": "Reference Cny"
+            "title": "Reference Cny",
+            "description": "人民币单价，区间报价时为起价。"
+          },
+          "reference_cny_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Cny Max"
           },
           "original_amount": {
             "anyOf": [
@@ -6468,6 +7327,17 @@
               }
             ],
             "title": "Original Amount"
+          },
+          "original_amount_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount Max"
           },
           "original_currency": {
             "anyOf": [
@@ -6518,7 +7388,20 @@
           },
           "rule_version": {
             "type": "integer",
-            "title": "Rule Version"
+            "title": "Rule Version",
+            "description": "区域当前的抓取规则版本。"
+          },
+          "quote_rule_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Rule Version",
+            "description": "实际产生所展示自动报价的规则版本。更改指令后，下次采集成功才替换报价。"
           },
           "merchant": {
             "anyOf": [
@@ -6530,6 +7413,62 @@
               }
             ],
             "title": "Merchant"
+          },
+          "source_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Role"
+          },
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability",
+            "description": "来源商家的供货状态，与平台库存独立。"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "tax_shipping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Shipping"
           },
           "source_url": {
             "anyOf": [
@@ -6575,7 +7514,37 @@
                 "type": "null"
               }
             ],
-            "title": "Refresh Status"
+            "title": "Refresh Status",
+            "description": "刷新进度或最近未更新的原因。queued 排队，running 采集中，failed 失败，missing 本次未找到报价。"
+          },
+          "needs_refresh": {
+            "type": "boolean",
+            "title": "Needs Refresh",
+            "description": "报价已过期或最近刷新未取得新价时为 true。保留金额并标注待更新，采集时间仍为上次成功时间。"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At",
+            "description": "报价时效截止时间。到期只改变状态，不清空价格。"
+          },
+          "last_verified": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalQuote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "待更新时返回与主金额字段一致的上次成功报价。"
           },
           "market_sample": {
             "anyOf": [
@@ -6630,6 +7599,7 @@
           "source_quoted_at",
           "collected_at",
           "refresh_status",
+          "needs_refresh",
           "version",
           "evidence",
           "failure"
@@ -6774,6 +7744,12 @@
             "maxLength": 300,
             "minLength": 1,
             "title": "Name"
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Brand",
+            "default": ""
           },
           "series": {
             "type": "string",
@@ -7037,7 +8013,20 @@
                 "type": "null"
               }
             ],
-            "title": "Reference Usd"
+            "title": "Reference Usd",
+            "description": "美元单价，区间报价时为起价。"
+          },
+          "reference_usd_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Usd Max",
+            "description": "美元区间上限，单价时为空。"
           },
           "reference_cny": {
             "anyOf": [
@@ -7048,7 +8037,19 @@
                 "type": "null"
               }
             ],
-            "title": "Reference Cny"
+            "title": "Reference Cny",
+            "description": "人民币单价，区间报价时为起价。"
+          },
+          "reference_cny_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Cny Max"
           },
           "original_amount": {
             "anyOf": [
@@ -7060,6 +8061,17 @@
               }
             ],
             "title": "Original Amount"
+          },
+          "original_amount_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount Max"
           },
           "original_currency": {
             "anyOf": [
@@ -7110,7 +8122,20 @@
           },
           "rule_version": {
             "type": "integer",
-            "title": "Rule Version"
+            "title": "Rule Version",
+            "description": "区域当前的抓取规则版本。"
+          },
+          "quote_rule_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Rule Version",
+            "description": "实际产生所展示自动报价的规则版本。更改指令后，下次采集成功才替换报价。"
           },
           "merchant": {
             "anyOf": [
@@ -7122,6 +8147,62 @@
               }
             ],
             "title": "Merchant"
+          },
+          "source_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Role"
+          },
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability",
+            "description": "来源商家的供货状态，与平台库存独立。"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "tax_shipping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Shipping"
           },
           "source_url": {
             "anyOf": [
@@ -7167,7 +8248,37 @@
                 "type": "null"
               }
             ],
-            "title": "Refresh Status"
+            "title": "Refresh Status",
+            "description": "刷新进度或最近未更新的原因。queued 排队，running 采集中，failed 失败，missing 本次未找到报价。"
+          },
+          "needs_refresh": {
+            "type": "boolean",
+            "title": "Needs Refresh",
+            "description": "报价已过期或最近刷新未取得新价时为 true。保留金额并标注待更新，采集时间仍为上次成功时间。"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At",
+            "description": "报价时效截止时间。到期只改变状态，不清空价格。"
+          },
+          "last_verified": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalQuote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "待更新时返回与主金额字段一致的上次成功报价。"
           }
         },
         "type": "object",
@@ -7190,9 +8301,11 @@
           "source_url",
           "source_quoted_at",
           "collected_at",
-          "refresh_status"
+          "refresh_status",
+          "needs_refresh"
         ],
-        "title": "Reference"
+        "title": "Reference",
+        "description": "自动报价过期、暂停采集或后续未取到新报价时，金额与来源仍取自上次成功采集。"
       },
       "Retail": {
         "properties": {
@@ -7227,10 +8340,29 @@
       },
       "Rule-Input": {
         "properties": {
-          "expected_version": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Expected Version"
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort"
           },
           "instruction": {
             "anyOf": [
@@ -7280,6 +8412,22 @@
               }
             ],
             "title": "Valid Hours"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
           }
         },
         "additionalProperties": false,
@@ -7298,6 +8446,14 @@
           "label": {
             "type": "string",
             "title": "Label"
+          },
+          "sort": {
+            "type": "integer",
+            "title": "Sort"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
           },
           "configured": {
             "type": "boolean",
@@ -7333,6 +8489,8 @@
         "required": [
           "region",
           "label",
+          "sort",
+          "archived",
           "configured",
           "instruction",
           "version",
@@ -7346,16 +8504,13 @@
       "Rules": {
         "properties": {
           "changes": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Rule-Input"
+            "patternProperties": {
+              "^[A-Za-z0-9][A-Za-z0-9_-]*$": {
+                "$ref": "#/components/schemas/Rule-Input"
+              }
             },
             "propertyNames": {
-              "enum": [
-                "CN_MAINLAND",
-                "NORTH_AMERICA",
-                "EUROPE",
-                "APAC_EX_CN"
-              ]
+              "minLength": 1
             },
             "type": "object",
             "minProperties": 1,
@@ -7375,6 +8530,10 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "model_revision": {
+            "type": "integer",
+            "title": "Model Revision"
           },
           "prompt_version": {
             "type": "integer",
@@ -7475,6 +8634,7 @@
         "type": "object",
         "required": [
           "id",
+          "model_revision",
           "prompt_version",
           "kind",
           "target",
@@ -8080,6 +9240,18 @@
             "title": "Published On",
             "description": "仅能核实日期时的来源发布日期，不补零点"
           },
+          "publication_display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Display",
+            "description": "发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。"
+          },
           "collected_at": {
             "anyOf": [
               {
@@ -8224,6 +9396,47 @@
           "visible"
         ],
         "title": "Visibility"
+      },
+      "WorkerStatus": {
+        "properties": {
+          "queue_only": {
+            "type": "boolean",
+            "title": "Queue Only"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen"
+          },
+          "token_budget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Budget"
+          },
+          "max_followups": {
+            "type": "integer",
+            "title": "Max Followups"
+          },
+          "refresh_lead_minutes": {
+            "type": "integer",
+            "title": "Refresh Lead Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queue_only",
+          "last_seen",
+          "token_budget",
+          "max_followups",
+          "refresh_lead_minutes"
+        ],
+        "title": "WorkerStatus"
       },
       "app__api__content__Edit": {
         "properties": {
@@ -8534,6 +9747,18 @@
               }
             ],
             "title": "Name"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
           },
           "series": {
             "anyOf": [

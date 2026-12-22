@@ -3,7 +3,7 @@ import json
 import pytest
 from test_jobs import PRICES, URL, configure, execute, job, offer, ok
 
-from app.agents import pi, research
+from app.agents import market, pi, resources
 from app.storage.db import db, today
 
 
@@ -50,11 +50,11 @@ def test_model_rate_limit_and_bounded_correction(monkeypatch):
     monkeypatch.setattr(pi, "run", model)
     monkeypatch.setenv("PI_TIMEOUT", "20")
     monkeypatch.setenv("PI_CORRECTIONS", "1")
-    report, _ = research.research("gpu-reference-price", {})
+    report, _ = market.collect({})
     assert report.quote.amount == 250 and len(seen) == 2 and 0 < seen[-1] <= 20
     monkeypatch.setenv("PI_CORRECTIONS", "0")
     with pytest.raises(pi.ResearchError, match="original_evidence_missing"):
-        research.research("gpu-reference-price", {})
+        market.collect({})
 
 
 def test_news_body_and_legacy_fallback(api):
@@ -71,16 +71,20 @@ def test_news_body_and_legacy_fallback(api):
     doc["cover"] = "/assets/inspection.webp"
     ok(api.post("/admin/news", json=doc))
     first = ok(api.get("/v1/news/1"))
-    assert first["cover"] != first["body_image"] and len(first["image_fallbacks"]) == 2
+    assert first["image_fallbacks"] == [
+        first["cover"],
+        first["body_image"],
+        "/assets/news-default.webp",
+    ]
     with db() as c:
         c.execute("UPDATE article SET markdown='保留人工文字',cover=NULL WHERE id=1")
     legacy = ok(api.get("/v1/news/1"))
-    assert legacy["body_image"] == "/assets/rack.webp" and "保留人工文字" in legacy["markdown"]
+    assert legacy["body_image"] == "/assets/news-default.webp" and "保留人工文字" in legacy["markdown"]
     assert "![资讯配图]" in legacy["markdown"]
     assert ok(api.get("/admin/news/1"))["original_markdown"] == "保留人工文字"
 
 
-def test_news_during_edit_and_classification_change(api, monkeypatch, approve_news):
+def test_news_during_edit_and_classification_change(api, monkeypatch):
     url = "/admin/news-runs"
 
     def run():
@@ -128,10 +132,11 @@ def test_news_during_edit_and_classification_change(api, monkeypatch, approve_ne
     def failed(*args):
         raise OSError("failed image")
 
-    monkeypatch.setattr(research, "fetch", failed)
+    monkeypatch.setattr(resources, "fetch", failed)
     assert run()["result"]["added"] == 1
     row = ok(api.get("/v1/news/1"))
-    assert row["category_id"] is None and row["cover"] == "/assets/exhibit.webp"
+    assert row["category_id"] is None and row["cover"].startswith("/media/")
+    assert row["alt"] == "资讯标题卡" and row["cover"] == row["body_image"]
     assert run()["result"]["duplicates"] == 1
     latest = ok(api.get("/admin/news/1"))
     assert latest["title"] == "人工标题" and latest["tags"] == ["人工"] and not latest["visible"]

@@ -6,3 +6,4 @@ node_modules/
 .ruff_cache/
 __pycache__/
 *.pyc
+!assets/news-default.webp
