@@ -48,7 +48,7 @@ function Product({ sku }: { sku: string }) {
               <View className="introText">{p.intro || '暂无简介'}</View>
               <View className="quote">
                 平台报价
-                <Price item={p} />
+                <Price item={p} detail />
               </View>
               <Stocks item={p} detail />
             </View>
@@ -62,15 +62,17 @@ function Product({ sku }: { sku: string }) {
               <RegionQuote key={item.region} item={item} />
             ))}
           </View>
-          <View className="panel">
-            <View className="h2">产品规格</View>
-            {Object.entries({ ...p.specs, 计价单位: p.unit }).map(([label, value]) => (
-              <View className="row" key={label}>
-                <Text>{label}</Text>
-                <Text className="num">{value}</Text>
-              </View>
-            ))}
-          </View>
+          {Object.keys(p.specs).length > 0 && (
+            <View className="panel">
+              <View className="h2">产品规格</View>
+              {Object.entries(p.specs).map(([label, value]) => (
+                <View className="row" key={label}>
+                  <Text>{label}</Text>
+                  <Text className="num">{value}</Text>
+                </View>
+              ))}
+            </View>
+          )}
         </>
       )}
     </View>
