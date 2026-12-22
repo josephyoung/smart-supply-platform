@@ -1,12 +1,12 @@
 """Response contracts. Public item types intentionally omit owner-only fields."""
 
 from datetime import date as Date
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Items[T](BaseModel):
@@ -27,6 +27,11 @@ class FX(BaseModel):
     rate: str | None
     version: int
     adopted: datetime | None = None
+    origin: Literal["manual", "auto"] | None = None
+    source_url: str | None = None
+    source_day: Date | None = None
+    published_at: datetime | None = None
+    run_id: UUID | None = None
 
 
 class CrossRate(BaseModel):
@@ -34,6 +39,26 @@ class CrossRate(BaseModel):
     currency: str
     usd_per_unit: Decimal
     source: str
+    origin: Literal["manual", "auto"] = "manual"
+    run_id: UUID | None = None
+
+
+class AgentPrompt(BaseModel):
+    kind: Literal["fx", "market", "news"]
+    instruction: str
+    version: int
+    updated: datetime
+
+
+class FXSchedule(BaseModel):
+    enabled: bool
+    at_local: time
+    retry_minutes: int
+    max_retries: int
+    version: int
+    due: datetime | None
+    misses: int
+    last_day: Date | None
 
 
 class Rule(BaseModel):
@@ -81,7 +106,27 @@ class Reference(BaseModel):
     refresh_status: str | None
 
 
+class MarketSample(BaseModel):
+    """附带条件的公开参考样本，和当前单件采购价分开返回。"""
+
+    basis: str
+    unit: str
+    merchant: str
+    source_url: str
+    source_quoted_at: Date | None
+    original_amount: str
+    original_amount_max: str | None
+    original_currency: str
+    reference_usd: str | None
+    reference_usd_max: str | None
+    reference_cny: str | None
+    reference_cny_max: str | None
+    conversion_status: str
+    cross_rate: CrossRate | None
+
+
 class OwnerReference(Reference):
+    market_sample: MarketSample | None = None
     version: int
     evidence: dict
     failure: dict | None
@@ -239,6 +284,8 @@ class Summary(BaseModel):
     source_name: str
     url: str | None
     published_at: datetime | None
+    published_on: Date | None = Field(None, description="仅能核实日期时的来源发布日期，不补零点")
+    collected_at: datetime | None = Field(None, description="首次入库时间")
     alt: str | None
     summary: str
     cover: str
@@ -252,6 +299,7 @@ class Article(Summary):
 
 
 class Managed(Summary):
+    publication_note: str | None = None
     visible: bool
     version: int
     updated: datetime
@@ -276,6 +324,7 @@ class Source(BaseModel):
     instruction: str
     enabled: bool
     interval_minutes: int
+    backfill_days: int
     version: int
     due: datetime
 
@@ -287,6 +336,9 @@ class Submitted(BaseModel):
 
 class Run(BaseModel):
     id: UUID
+    prompt_version: int
+    prompt_override: str | None = None
+    news_backfill_days: int | None = None
     kind: str
     target: str
     version: int

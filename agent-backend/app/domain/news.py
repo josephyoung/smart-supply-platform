@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from datetime import date
 
 from fastapi import HTTPException
 from pydantic import AwareDatetime, Field, HttpUrl, model_validator
@@ -19,6 +20,8 @@ class Story(Form):
     )
     source_name: Text
     published_at: AwareDatetime | None = None
+    published_on: date | None = None
+    publication_note: str | None = None
     category_id: str | None = None
     tags: list[str] = Field(default_factory=list)
     markdown: str = Field(min_length=1, max_length=500000)
@@ -28,6 +31,8 @@ class Story(Form):
 
     @model_validator(mode="after")
     def validate_origin(self):
+        if self.published_on and self.published_at:
+            raise ValueError("only_one_publication_time")
         if self.url is None and (self.source_id != "manual" or not (self.external_id or "").strip()):
             raise ValueError("source_url_required")
         return self
@@ -81,7 +86,18 @@ def present(conn, row, detail=True, admin=False):
     cover = media.resolve(conn, row["cover"]) or body_image or media.DEFAULT
     item = {
         k: row[k]
-        for k in ("id", "title", "category_id", "tags", "source_name", "url", "published_at", "alt")
+        for k in (
+            "id",
+            "title",
+            "category_id",
+            "tags",
+            "source_name",
+            "url",
+            "published_at",
+            "published_on",
+            "collected_at",
+            "alt",
+        )
     }
     item.update(
         summary=summary,
@@ -95,6 +111,7 @@ def present(conn, row, detail=True, admin=False):
             text += f"\n\n![资讯配图]({cover})"
         item.update(markdown=text, html=media.render(conn, text)["html"])
     if admin:
+        item["publication_note"] = row["publication_note"]
         item.update({k: row[k] for k in ("source_id", "external_id", "version", "visible", "updated")})
         item["category_enabled"] = row.get("category_enabled")
         if detail:
@@ -125,8 +142,8 @@ def insert(conn, article, *, agent=False):
                 article.category_id = None
         row = get(
             conn,
-            """INSERT INTO article(source_id,external_id,url,source_name,title,published_at,
-            markdown,category_id,tags,cover,alt,visible) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+            """INSERT INTO article(source_id,external_id,url,source_name,title,published_at,published_on,publication_note,
+            markdown,category_id,tags,cover,alt,visible) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
             (
                 article.source_id,
                 external,
@@ -134,6 +151,8 @@ def insert(conn, article, *, agent=False):
                 article.source_name,
                 article.title,
                 article.published_at,
+                article.published_on,
+                article.publication_note,
                 article.markdown,
                 category(conn, article.category_id),
                 normalize(article.tags),

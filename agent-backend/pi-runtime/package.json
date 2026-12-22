@@ -1,6 +1,11 @@
 {
   "name": "supply-research-runtime",
   "private": true,
-  "engines": {"node": ">=22.19"},
-  "dependencies": {"@earendil-works/pi-coding-agent": "1.10.0"}
+  "engines": {
+    "node": ">=22.19"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "pi-web-access": "0.49.0"
+  }
 }

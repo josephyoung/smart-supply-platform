@@ -2813,6 +2813,214 @@
         }
       }
     },
+    "/admin/agent-prompts": {
+      "get": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Prompts",
+        "operationId": "prompts_admin_agent_prompts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_AgentPrompt_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/agent-prompts/{kind}": {
+      "get": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Prompt",
+        "operationId": "prompt_admin_agent_prompts__kind__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "fx",
+                "market",
+                "news"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPrompt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Edit Prompt",
+        "operationId": "edit_prompt_admin_agent_prompts__kind__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "fx",
+                "market",
+                "news"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditPrompt"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPrompt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/fx-schedule": {
+      "get": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Fx Schedule",
+        "operationId": "fx_schedule_admin_fx_schedule_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FXSchedule"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Edit Fx Schedule",
+        "operationId": "edit_fx_schedule_admin_fx_schedule_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditSchedule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FXSchedule"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/admin/news-sources": {
       "get": {
         "tags": [
@@ -2993,6 +3201,52 @@
             }
           }
         }
+      }
+    },
+    "/admin/fx-runs": {
+      "post": {
+        "tags": [
+          "货主"
+        ],
+        "summary": "Start Fx",
+        "operationId": "start_fx_admin_fx_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Submitted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/admin/market-runs": {
@@ -3309,6 +3563,40 @@
   },
   "components": {
     "schemas": {
+      "AgentPrompt": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fx",
+              "market",
+              "news"
+            ],
+            "title": "Kind"
+          },
+          "instruction": {
+            "type": "string",
+            "title": "Instruction"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "instruction",
+          "version",
+          "updated"
+        ],
+        "title": "AgentPrompt"
+      },
       "Applied": {
         "properties": {
           "id": {
@@ -3391,6 +3679,32 @@
               }
             ],
             "title": "Published At"
+          },
+          "published_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On",
+            "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected At",
+            "description": "首次入库时间"
           },
           "alt": {
             "anyOf": [
@@ -3988,6 +4302,27 @@
           "source": {
             "type": "string",
             "title": "Source"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "auto"
+            ],
+            "title": "Origin",
+            "default": "manual"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           }
         },
         "type": "object",
@@ -4199,6 +4534,91 @@
         ],
         "title": "Draft"
       },
+      "EditPrompt": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Instruction"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "instruction"
+        ],
+        "title": "EditPrompt"
+      },
+      "EditSchedule": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "at_local": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Local",
+            "description": "北京时间 HH:MM"
+          },
+          "retry_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 240.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Minutes"
+          },
+          "max_retries": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Retries"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "EditSchedule"
+      },
       "EditSource": {
         "properties": {
           "expected_version": {
@@ -4270,6 +4690,19 @@
               }
             ],
             "title": "Interval Minutes"
+          },
+          "backfill_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backfill Days"
           },
           "enabled": {
             "anyOf": [
@@ -4349,6 +4782,32 @@
             ],
             "title": "Published At"
           },
+          "published_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On",
+            "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected At",
+            "description": "首次入库时间"
+          },
           "alt": {
             "anyOf": [
               {
@@ -4386,6 +4845,17 @@
           "html": {
             "type": "string",
             "title": "Html"
+          },
+          "publication_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Note"
           },
           "visible": {
             "type": "boolean",
@@ -4512,6 +4982,68 @@
               }
             ],
             "title": "Adopted"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "auto"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "source_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Day"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           }
         },
         "type": "object",
@@ -4521,6 +5053,71 @@
           "version"
         ],
         "title": "FX"
+      },
+      "FXSchedule": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "at_local": {
+            "type": "string",
+            "format": "time",
+            "title": "At Local"
+          },
+          "retry_minutes": {
+            "type": "integer",
+            "title": "Retry Minutes"
+          },
+          "max_retries": {
+            "type": "integer",
+            "title": "Max Retries"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "misses": {
+            "type": "integer",
+            "title": "Misses"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "at_local",
+          "retry_minutes",
+          "max_retries",
+          "version",
+          "due",
+          "misses",
+          "last_day"
+        ],
+        "title": "FXSchedule"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4635,6 +5232,32 @@
             ],
             "title": "Published At"
           },
+          "published_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On",
+            "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected At",
+            "description": "首次入库时间"
+          },
           "alt": {
             "anyOf": [
               {
@@ -4672,6 +5295,17 @@
           "html": {
             "type": "string",
             "title": "Html"
+          },
+          "publication_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Note"
           },
           "visible": {
             "type": "boolean",
@@ -4846,6 +5480,22 @@
           "title"
         ],
         "title": "Item"
+      },
+      "Items_AgentPrompt_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentPrompt"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "Items[AgentPrompt]"
       },
       "Items_CategoryName_": {
         "properties": {
@@ -5050,6 +5700,32 @@
             ],
             "title": "Published At"
           },
+          "published_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On",
+            "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected At",
+            "description": "首次入库时间"
+          },
           "alt": {
             "anyOf": [
               {
@@ -5079,6 +5755,17 @@
             },
             "type": "array",
             "title": "Image Fallbacks"
+          },
+          "publication_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Note"
           },
           "visible": {
             "type": "boolean",
@@ -5200,6 +5887,24 @@
       },
       "MarketRun": {
         "properties": {
+          "preview": {
+            "type": "boolean",
+            "title": "Preview",
+            "default": false
+          },
+          "prompt_override": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Override",
+            "description": "仅供预览，临时替换模块提示词"
+          },
           "sku": {
             "anyOf": [
               {
@@ -5227,16 +5932,139 @@
               }
             ],
             "title": "Region"
-          },
-          "preview": {
-            "type": "boolean",
-            "title": "Preview",
-            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "MarketRun"
+      },
+      "MarketSample": {
+        "properties": {
+          "basis": {
+            "type": "string",
+            "title": "Basis"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "merchant": {
+            "type": "string",
+            "title": "Merchant"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "source_quoted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Quoted At"
+          },
+          "original_amount": {
+            "type": "string",
+            "title": "Original Amount"
+          },
+          "original_amount_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount Max"
+          },
+          "original_currency": {
+            "type": "string",
+            "title": "Original Currency"
+          },
+          "reference_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Usd"
+          },
+          "reference_usd_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Usd Max"
+          },
+          "reference_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Cny"
+          },
+          "reference_cny_max": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Cny Max"
+          },
+          "conversion_status": {
+            "type": "string",
+            "title": "Conversion Status"
+          },
+          "cross_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrossRate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "basis",
+          "unit",
+          "merchant",
+          "source_url",
+          "source_quoted_at",
+          "original_amount",
+          "original_amount_max",
+          "original_currency",
+          "reference_usd",
+          "reference_usd_max",
+          "reference_cny",
+          "reference_cny_max",
+          "conversion_status",
+          "cross_rate"
+        ],
+        "title": "MarketSample",
+        "description": "附带条件的公开参考样本，和当前单件采购价分开返回。"
       },
       "Media": {
         "properties": {
@@ -5329,6 +6157,24 @@
       },
       "NewsRun": {
         "properties": {
+          "preview": {
+            "type": "boolean",
+            "title": "Preview",
+            "default": false
+          },
+          "prompt_override": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Override",
+            "description": "仅供预览，临时替换模块提示词"
+          },
           "source_id": {
             "anyOf": [
               {
@@ -5340,10 +6186,19 @@
             ],
             "title": "Source Id"
           },
-          "preview": {
-            "type": "boolean",
-            "title": "Preview",
-            "default": false
+          "backfill_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backfill Days",
+            "description": "指定本次回溯天数，省略则自动增量"
           }
         },
         "additionalProperties": false,
@@ -5721,6 +6576,16 @@
               }
             ],
             "title": "Refresh Status"
+          },
+          "market_sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "type": "integer",
@@ -6511,6 +7376,32 @@
             "format": "uuid",
             "title": "Id"
           },
+          "prompt_version": {
+            "type": "integer",
+            "title": "Prompt Version"
+          },
+          "prompt_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Override"
+          },
+          "news_backfill_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "News Backfill Days"
+          },
           "kind": {
             "type": "string",
             "title": "Kind"
@@ -6584,6 +7475,7 @@
         "type": "object",
         "required": [
           "id",
+          "prompt_version",
           "kind",
           "target",
           "version",
@@ -6799,6 +7691,14 @@
             "type": "boolean",
             "title": "Enabled",
             "default": true
+          },
+          "backfill_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Backfill Days",
+            "description": "首次采集或变更配置后的回溯天数",
+            "default": 30
           }
         },
         "additionalProperties": false,
@@ -6846,6 +7746,10 @@
             "type": "integer",
             "title": "Interval Minutes"
           },
+          "backfill_days": {
+            "type": "integer",
+            "title": "Backfill Days"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -6865,10 +7769,36 @@
           "instruction",
           "enabled",
           "interval_minutes",
+          "backfill_days",
           "version",
           "due"
         ],
         "title": "Source"
+      },
+      "StartRun": {
+        "properties": {
+          "preview": {
+            "type": "boolean",
+            "title": "Preview",
+            "default": false
+          },
+          "prompt_override": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Override",
+            "description": "仅供预览，临时替换模块提示词"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StartRun"
       },
       "Stats": {
         "properties": {
@@ -6975,6 +7905,29 @@
               }
             ],
             "title": "Published At"
+          },
+          "published_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On"
+          },
+          "publication_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Note"
           },
           "category_id": {
             "anyOf": [
@@ -7113,6 +8066,32 @@
               }
             ],
             "title": "Published At"
+          },
+          "published_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On",
+            "description": "仅能核实日期时的来源发布日期，不补零点"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected At",
+            "description": "首次入库时间"
           },
           "alt": {
             "anyOf": [
@@ -7354,6 +8333,41 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Expected Version"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "published_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published On"
+          },
+          "publication_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Note"
           },
           "title": {
             "anyOf": [

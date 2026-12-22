@@ -5,8 +5,8 @@
 目录 `agent-backend` 自包含，不加载旧服务的模块、旧库或前端脚本。业务范围按 2026-12 的前台原型(1)、后台原型(1) 和实施指令 C01–C06、A01–A14。接口清单见 [OpenAPI 文件](openapi.json)。启动后可在 [Swagger UI](http://127.0.0.1:8010/docs) 调用，或获取 [实时契约](http://127.0.0.1:8010/openapi.json)。
 
 - `app/api` 负责客户和管理接口，`app/contracts.py` 定义返回字段，`app/domain` 处理金额、展示、Markdown 和图片。`app/storage` 使用 PostgreSQL 事务，`migrations` 按文件名顺序升级。
-- `app/jobs/worker.py` 负责调度、领取任务、恢复、去重、提交前核对配置版本。`app/agents` 负责受限启动 Pi、验证结构和原文回执。`pi-runtime` 锁定官方 Pi 1.10.0。`.pi/mcp.json` 只接入 Exa 的搜索和读页。
-- [搜索 skill](.pi/skills/search/SKILL.md) 固定自 [Exa 上游 81d687e](https://github.com/exa-labs/exa-mcp-server/blob/81d687e7669b3769007ad46b4fd6839f7c2b6414/skills/search/SKILL.md)。[查价](.pi/skills/gpu-reference-price/SKILL.md) 和 [采编](.pi/skills/industry-news/SKILL.md) 描述业务判断依据。模型决定搜什么、读哪些链接、是否匹配型号与地区，以及资讯分类、标签、正文和配图。Python 对照本轮读页或 feed 核实 URL、原文和金额，计算汇率并保存。底价、对客价、库存不进入查价提示。
+- `app/jobs/worker.py` 按型号合并同批地区，分别保存结果，提交前核对任务租约和配置版本。批量任务中未完成的地区可单独续查一次。明确无价的地区保留理由与补充线索。
+- `pi-runtime` 锁定 Pi 1.10.0 和 [pi-web-access](https://github.com/nicobailon/pi-web-access) 0.49.0。升级时在该目录执行 `npm ci --ignore-scripts`，部署时保留整个 `.pi` 目录。[搜索](.pi/skills/search/SKILL.md)、[查价](.pi/skills/gpu-reference-price/SKILL.md) 和 [采编](.pi/skills/industry-news/SKILL.md) 描述任务。Pi 自主检索和读页，判断地区、规格、单件采购价格、数量级和币种。Python 把原文引文与本轮读页或 feed 关联，按平台汇率换算并保存。平台底价、对客价和库存不进入提示。
 - `assets` 是随服务打包的内置配图，包括默认资讯图。上传或抓取保存的媒体本体和引用均在 PostgreSQL。服务运行时无需访问原型压缩包。
 
 ## Windows 本地启动
@@ -55,8 +55,34 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 | `SUPPLY_TEST_DSN` | 仅测试需要，库名必须以 `_test` 结尾，需建 schema 权限。每个测试独立建库内命名空间并清理 |
 | `PI_MODEL`、`PI_BASE_URL`、`PI_API_KEY` | worker 的模型配置三项一组。也支持整组 `MODEL`、`BASE_URL`、`API_KEY`。优先从进程环境与本目录 .env 读取。两组均未设置时才从上一级 .env 读取后一组，不混用不同配置的地址和密钥 |
 | `PI_API` | 默认 `openai-completions`，需和模型服务兼容并支持工具调用 |
-| `PI_TIMEOUT`、`PI_CORRECTIONS` | Pi 调研默认 100 秒，含最多一次格式或证据校正。设 `PI_CORRECTIONS=0` 关闭校正。排队、独立的 RSS 和图片下载时间另计。每个 worker 同时处理一个任务 |
-| 联网条件 | worker 能访问配置的模型和 `https://mcp.exa.ai/mcp`，以及来源的公开 HTTPS 资源。Pi 使用隔离的临时目录，不复用个人会话。遵守上游额度，调用可能产生费用。只在来源和规则中填写允许发送给模型的公开检索要求 |
+| `PI_TIMEOUT`、`PI_CORRECTIONS` | 每次 Pi 调研默认 180 秒。单任务可在剩余时间内校正一次输出，设 `PI_CORRECTIONS=0` 关闭校正。排队、单区续查、RSS 和图片下载另计 |
+| `SUPPLY_WORKERS` | 每个常驻进程允许并行运行的调查数，默认 3，范围 1–8，多进程叠加 |
+| `PI_WEB_PROXY` | Windows 检测到系统 HTTPS 代理为本机无密码代理且已安装 curl 时，Pi 搜索和读页沿用该连接。可指定受信任的代理地址或设为 direct 禁用自动检测。模型服务不经过插件代理。服务器未指定时按本机网络访问 |
+| `PI_REMOTE_READER` | 默认关闭。设为 1 时，直读失败可以用 Jina Reader 辅助读取。Jina 会收到目标网址。仅应用于公开来源，不传账号、密钥、签名链接或内部地址 |
+| 联网条件 | [检索配置](.pi/web-search.json) 默认由插件在 Exa、Keenable、DuckDuckGo、degoog 间切换，直接读取公开网页。免费渠道可能限流。可在后端环境变量配置 `EXA_API_KEY` 或 `KEENABLE_API_KEY`。只填写可发送给模型及检索服务的公开检索要求，不复用个人会话。任务回执中 `calls` 记录工具、渠道和耗时，`read_urls` 记录实际读到的网页，`prior_attempt` 记录补查前的结果 |
+
+## 管理端接入 Pi 联网任务
+
+只需安装上述 Pi 和 pi-web-access。启用 Pi 内置 codemode，模型可在一次调用里并行搜索、读多页、处理原始表格并自行决定下一步。插件管理搜索提供方和网页缓存。可选环境变量 `BRAVE_API_KEY`、`TAVILY_API_KEY`、`SEARXNG_BASE_URL` 可使已有服务加入搜索路由。每个任务使用独立临时会话，结束后删除。未开放 shell、文件、浏览器登录态或管理端令牌。
+
+[通用研究工具](.pi/skills/search/SKILL.md)与[汇率](.pi/skills/fx-rate/SKILL.md)、[价格](.pi/skills/gpu-reference-price/SKILL.md)、[资讯](.pi/skills/industry-news/SKILL.md)技能负责描述工具和交付格式。接口从数据模型生成输出结构。Pi 判断检索目标、证据、价格、来源、地区、汇率方向、分类等业务语义。Python 维护任务、引用记录、换算、保存与人工修改保护。
+
+| 管理动作 | 方法及参数 |
+|---|---|
+| 读取三组查询要求 | `GET /admin/agent-prompts` 返回 items。单项用 `GET /admin/agent-prompts/{kind}`，kind 为 fx、market、news |
+| 保存模块要求 | `PATCH /admin/agent-prompts/{kind}` 传 `{"expected_version":1,"instruction":"新的查询要求"}`，实际版本取自 GET。冲突返回 409。修改立即使该模块旧任务失效，已保存的业务记录保留。新任务自动加载，无需重启 |
+| 临时试查 | 三个 runs 接口均可加 `"preview":true,"prompt_override":"临时查询要求"`。替换本次模块要求，区域或来源的补充指令仍生效。只保存任务回执，不改配置、报价、汇率或稿件。正式任务不接受临时要求 |
+| 汇率 | `POST /admin/fx-runs` 传 `{}` 或 `{"preview":true}`。取北京时间当日数据。返回的任务详情含 result.rate、rates、cross_rates、url、source_day。正式采集通过 applied、adopted 区分查询结果和实际采用值。当日人工汇率及逐币种手工交叉汇率优先 |
+| 汇率自动任务 | `GET /admin/fx-schedule`，`PATCH /admin/fx-schedule` 示例 `{"expected_version":1,"enabled":true,"at_local":"09:20","retry_minutes":15,"max_retries":2}`。北京时间，首次启用时若已过执行时间且当天还没成功采集则下轮调度执行。due 为下次执行时间。停用后可手动调用 |
+| 参考价 | `POST /admin/market-runs` 示例 `{"sku":"l4","region":"NORTH_AMERICA","preview":true}`。型号来自商品目录，区域附加条件用 `PATCH /admin/market-rules` |
+| 资讯 | `POST /admin/news-runs` 示例 `{"source_id":"industry","preview":true}`。来源附加条件用 `PATCH /admin/news-sources/{ident}` |
+| 任务回执 | 202 返回 job_id 和 job_ids。用 `GET /admin/runs/{ident}` 逐项轮询。prompt_version 是模块要求版本，version 是目标规则版本。result.calls 和 read_urls 展示实际工具与网页。done 表示调查结束，报价和汇率是否取得看 result.status，资讯预览看 items，正式入库看 added 与 duplicates |
+
+Pi 可用 `source_check` 追溯一条说法的来源，插件提供原文位置，是否符合要求由模型判断。资讯结果 `items[].evidence` 仅存匹配到的原文，非逐字引文放在 `source_note`。可通过 `source_role` 查看模型对发布者的说明。`omitted` 记录本次无法关联来源或格式错误的条目。价格的 merchant 和 source_url 要分开显示，比价站报价不能标成品牌官方价。
+
+后端将当前任务的返回字段注册为 Pi 的 `submit_result` 工具。工具只接收结果，写入由 worker 在任务有效且非预览时完成。系统按任务隔离会话，格式或引用需要更正时 Pi 可以沿用本轮已经打开的材料。
+
+在已配置模型和隔离测试库的环境中，用 `python -m pytest -s tests/live_research.py` 发起实际联网验收。会消耗模型及搜索额度。常规离线测试不访问外部服务。
 
 ## 双端接口与验收映射
 
@@ -80,9 +106,9 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 |---|---|---|
 | A01 / T01 | 搜索、创建、编辑、库存与报价 | `GET/POST /products`，`GET/PATCH /products/{sku}`，`PUT /products/{sku}/daily-quote`。支持 q 搜索。name、series 必填。地点为 domestic_location 和 overseas_location。创建时默认启用，可在同一事务中保存 owner_floor_cny、platform_price_cny 及两仓库存。参考价下拉按 series 分组，使用 sku 定位。后续用 `PUT /products/{sku}/platform-price` 单独修改或撤销当日对客价。变更底价和 CSV 导入均不改变对客价 |
 | A02 / T03 | CSV 样例、粘贴、上传、确认 | `GET /quote-imports/sample`，`POST /quote-imports/preview` 传 content，`POST /quote-imports/file` 上传 UTF-8 CSV。表头 `型号,今日底价,国内仓库存,海外仓库存`，精确匹配显示名。看 changes、errors 和 can_apply。仅有效批次可 `POST /quote-imports/{ident}/apply`，原子提交，重复确认幂等，跨日或并发冲突须重新预览 |
-| A03 / T04 | 当天汇率 | `GET/PUT /fx/{day}`，day 为 YYYY-MM-DD，PUT 即采用。`GET /fx/{day}/history` 查看版本。其他币种通过 `PUT /fx/{day}/cross/{currency}` 传 usd_per_unit 和 source |
+| A03 / T04 | 当天汇率 | `GET/PATCH /fx-schedule`，`POST /fx-runs`，`GET/PUT /fx/{day}`，day 为 YYYY-MM-DD，PUT 即采用。`GET /fx/{day}/history` 查看版本。其他币种通过 `PUT /fx/{day}/cross/{currency}` 传 usd_per_unit 和 source |
 | A04–A05 / T04–T05 | 四区录入、区域规则、历史和重采 | `GET/PATCH /products/{sku}/references`，`GET/PATCH /market-rules`，`GET /products/{sku}/references/{region}/history`，`POST /market-runs`。一批改动一个事务，详见下方 |
-| A06 / T06、T10 | 抓取、来源、任务和重试 | `GET/POST /news-sources`，`PATCH/DELETE /news-sources/{ident}`，`POST /news-runs`。来源 kind 取 search、page、rss，主动搜索需 instruction，指定页面与订阅需 https URL。`GET /runs`，`GET /runs/{ident}`，`POST /runs/{ident}/retry` 对两种任务通用 |
+| A06 / T06、T10 | 抓取、来源、任务和重试 | `GET/POST /news-sources`，`PATCH/DELETE /news-sources/{ident}`，`POST /news-runs`。来源 kind 取 search、page、rss，主动搜索需 instruction，指定页面与订阅需 https URL。`GET /runs`，`GET /runs/{ident}`，`POST /runs/{ident}/retry` 对三类任务通用 |
 | A06–A07 / T06–T07 | 资讯列表、新增、查看、编辑、上下架 | `GET /news` 支持 category_id=all、unclassified 或真实分类 ID，visible、order=desc/asc。空时间置尾。`POST /news` 手动新增或导入单篇原稿，按来源条目或地址去重。`GET/PATCH /news/{ident}` 同时编辑 title、category_id、tags、markdown。传空数组清空标签，保存前合并未按回车的标签。`PUT /news/{ident}/visibility` 传 visible 和 expected_version |
 | A08–A09 / T07 | 分类、关联数、预览、停用与删除 | `GET/POST /news-categories`，`PATCH/DELETE /news-categories/{ident}`，`GET /news-categories/preview`。total 含下架，点击后用 category_id 查列表。删除传查询参数 expected_version，有关联时另传 target_id 指定其他启用分类。迁移不改变上下架。停用分类保留旧稿，已上架的仍从「全部」可见 |
 | A10 / T08 | 企业五个板块 | `GET /company`，`GET /company/{section}`。简介和概况用 `PUT /company/{section}`。优势、资质、参展用 `POST /company/{section}/items` 和 `GET/PATCH/DELETE /company/{section}/items/{ident}`。活动另需 date、type、place。删除在查询串带 expected_version |
@@ -100,7 +126,7 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 3. 读 `GET /admin/market-rules`，只 PATCH 需要改变的区域，例如 `{"changes":{"NORTH_AMERICA":{"expected_version":1,"instruction":"核实美国商家对当前型号单模块的公开美元标价，注明销售单位。","interval_minutes":360,"valid_hours":48}}}`。空规则不调度。保存后仅变更区域升级版本并标记到期，常驻 worker 下次调度时覆盖启用目录。旧版任务迟到不能写入新版，历史记录可查。规则修改可能产生相同价、新价或无报价。
 4. 单项手动采集用 `POST /admin/market-runs` 传 `{"sku":"h100","region":"NORTH_AMERICA","preview":true}`。省略 SKU 或区域会扩大至对应的所有启用项。改为 false 才将该次结果作为正式观察记录，手工价和清空模式优先。预览任务不会阻止单独的定时任务。
 5. `POST /admin/news-runs` 传 `{"source_id":"industry","preview":true}`。默认来源每 120 分钟到期。正式采编时 Pi 根据启用分类判断主分类，缺乏依据时留待分类。模型判断可发布的新稿站内上架，其余保留待核。优先来源图，再用模型选定的已存主题图和默认图。编辑使用一份含 `## 摘要` 和 `## 正文` 的 Markdown，正文要有文字和已保存的有效图片。相同来源重抓不覆盖人工内容和展示状态。
-6. 两类异步提交返回 HTTP 202 和 `job_id`、`job_ids`。按 ID 读取状态 queued、running、done、failed、cancelled。价格结果看 result.status 为 quoted 或 missing；资讯看 added、duplicates，零新增也是成功。preview 仅返回候选，不写公开内容。失败查 reason，配置变化导致取消后按新配置入队。每个任务独立，手动和调度生成的相同在途任务去重。worker 意外退出后，租约超时可重新领取。
+6. 三类异步提交返回 HTTP 202 和 `job_id`、`job_ids`。按 ID 读取状态 queued、running、done、failed、cancelled。价格结果看 result.status 为 quoted 或 missing；资讯看 added、duplicates，零新增也是成功。preview 仅返回候选，不写公开内容。失败查 reason，配置变化导致取消后按新配置入队。每个任务独立，手动和调度生成的相同在途任务去重。worker 意外退出后，租约超时可重新领取。
 7. 自动区域状态依次区分未配置 unconfigured、待采 awaiting_collection、queued/running、有效 fresh、查毕无价 missing、过期 expired 和失败 failed。manual、cleared 代表人工控制。有效的同版报价在上游访问失败时可保留，refresh_status 报告失败。查毕无价不沿用旧值。管理历史 evidence 含原文、来源、采集时的 fx_at_collection，客户当前换算按当天最新采用值。
 
 常见错误包括 `401 {"detail":"admin_required"}`、`404 record_not_found`、`409 stale_version`、`409 no_enabled_target_or_rule`、`422 body_image_required`。分类迁移和媒体占用的 409 返回 `detail.code` 以及候选 targets 或引用 uses。表单校验看 detail 数组的 loc 和 msg，失败保留输入，不静默覆盖。`GET /health/live` 检查进程，`GET /health/ready` 检查库、迁移和默认图。外部模型、搜索与 worker 可用性需额外查看任务回执。

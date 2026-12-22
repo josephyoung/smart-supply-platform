@@ -1,0 +1,56 @@
+{
+  "retrievalOnly": true,
+  "workflow": "none",
+  "autoOpenBrowser": false,
+  "searchRouting": {
+    "providers": [
+      "exa",
+      "keenable",
+      "duckduckgo",
+      "degoog"
+    ],
+    "useCurrentModel": false,
+    "fallbackOn": [
+      "unsupported",
+      "transient",
+      "quota",
+      "network",
+      "invalid-response"
+    ]
+  },
+  "fetchRouting": {
+    "allowRemoteHostedProviders": false,
+    "providers": [
+      "http"
+    ]
+  },
+  "fetch": {
+    "timeout": 14,
+    "defaultMode": "readable",
+    "allowedModes": [
+      "readable",
+      "raw"
+    ]
+  },
+  "maxInlineContentChars": 10000,
+  "tools": {
+    "sourceCheck": {
+      "enabled": true
+    }
+  },
+  "githubClone": {
+    "enabled": false
+  },
+  "githubPrIssue": {
+    "enabled": false
+  },
+  "youtube": {
+    "enabled": false
+  },
+  "video": {
+    "enabled": false
+  },
+  "image": {
+    "enabled": false
+  }
+}

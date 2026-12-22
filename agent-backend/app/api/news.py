@@ -1,7 +1,8 @@
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from app import contracts as res
 from app.domain import media, news
@@ -28,6 +29,9 @@ class CategoryEdit(Form):
 
 class Edit(Form):
     expected_version: Version
+    published_at: AwareDatetime | None = None
+    published_on: date | None = None
+    publication_note: str | None = None
     title: Text | None = None
     category_id: str | None = None
     tags: list[str] | None = None
@@ -139,7 +143,11 @@ def listing(conn, admin, category_id, visible, order, offset, limit):
     direction = "ASC" if order == "asc" else "DESC"
     rows = many(
         conn,
-        news.READ + where + f" ORDER BY a.published_at {direction} NULLS LAST,a.id LIMIT %s OFFSET %s",
+        news.READ
+        + where
+        + f""" ORDER BY
+            coalesce((a.published_at AT TIME ZONE 'Asia/Shanghai')::date,a.published_on)
+            {direction} NULLS LAST,a.published_at {direction} NULLS LAST,a.id LIMIT %s OFFSET %s""",
         (*args, limit, offset),
     )
     total = get(conn, "SELECT count(*) AS n FROM (" + news.READ + where + ") matches", args)["n"]
@@ -185,6 +193,14 @@ def edit(ident: int, body: Edit, conn: DB):
     row = get(conn, "SELECT * FROM article WHERE id=%s FOR UPDATE", (ident,))
     check(row, body.expected_version)
     values = {**row, **body.model_dump(exclude_unset=True)}
+    if body.published_at and body.published_on:
+        raise HTTPException(422, "only_one_publication_time")
+    if body.published_at:
+        values["published_on"] = None
+    elif body.published_on:
+        values["published_at"] = None
+    if (values["published_at"], values["published_on"]) != (row["published_at"], row["published_on"]):
+        values["publication_note"] = body.publication_note
     if not values["title"] or values["tags"] is None or not values["markdown"]:
         raise HTTPException(422, "missing_article_fields")
     paths = news.validate(conn, values["markdown"], values["cover"])
@@ -192,6 +208,7 @@ def edit(ident: int, body: Edit, conn: DB):
     values["tags"] = news.normalize(values["tags"])
     conn.execute(
         """UPDATE article SET title=%(title)s,markdown=%(markdown)s,tags=%(tags)s,
+        published_at=%(published_at)s,published_on=%(published_on)s,publication_note=%(publication_note)s,
         category_id=%(category_id)s,cover=%(cover)s,alt=%(alt)s,updated=now(),version=version+1
         WHERE id=%(id)s""",
         values,

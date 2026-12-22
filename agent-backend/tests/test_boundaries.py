@@ -80,7 +80,7 @@ def test_news_body_and_legacy_fallback(api):
     assert ok(api.get("/admin/news/1"))["original_markdown"] == "保留人工文字"
 
 
-def test_news_during_edit_and_classification_change(api, monkeypatch):
+def test_news_during_edit_and_classification_change(api, monkeypatch, approve_news):
     url = "/admin/news-runs"
 
     def run():

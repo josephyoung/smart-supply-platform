@@ -64,7 +64,10 @@ def replace_fx(day: date, body: Exchange, conn: DB):
 @admin.get("/fx/{day}/history", response_model=list[res.FX])
 def history(day: date, conn: DB):
     return many(
-        conn, "SELECT day,rate::text,version,adopted FROM fx WHERE day=%s ORDER BY version DESC", (day,)
+        conn,
+        """SELECT day,rate::text,version,adopted,origin,source_url,source_day,published_at,run_id
+        FROM fx WHERE day=%s ORDER BY version DESC""",
+        (day,),
     )
 
 
@@ -81,8 +84,8 @@ def cross(day: date, currency: str, body: Cross, conn: DB):
         raise HTTPException(422, "expected_other_iso_currency")
     return get(
         conn,
-        """INSERT INTO cross_rate VALUES(%s,%s,%s,%s) ON CONFLICT(currency,day)
-        DO UPDATE SET usd_per_unit=excluded.usd_per_unit,source=excluded.source RETURNING *""",
+        """INSERT INTO cross_rate(currency,day,usd_per_unit,source) VALUES(%s,%s,%s,%s) ON CONFLICT(currency,day)
+        DO UPDATE SET usd_per_unit=excluded.usd_per_unit,source=excluded.source,origin='manual',run_id=NULL RETURNING *""",
         (currency, day, body.usd_per_unit, body.source),
     )
 

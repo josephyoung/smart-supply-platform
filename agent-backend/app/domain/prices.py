@@ -5,7 +5,10 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from app.storage.db import many, one, today
+from app.domain.fx import adopted, daily_crosses
+from app.storage.db import many, today
+
+__all__ = ["AREAS", "Money", "Rate", "Region", "adopted", "current_quotes", "money", "require_day"]
 
 Region = Literal["CN_MAINLAND", "NORTH_AMERICA", "EUROPE", "APAC_EX_CN"]
 AREAS = {
@@ -25,17 +28,62 @@ def money(value):
             return str(Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
-def adopted(conn, day):
-    row = one(conn, "SELECT * FROM fx WHERE day=%s ORDER BY version DESC LIMIT 1", (day,))
-    if not row:
-        return {"day": day, "rate": None, "version": 0}
-    return {**row, "rate": str(row["rate"])}
-
-
 def current_quotes(conn, skus, fx, admin=False):
     with localcontext() as context:
         context.prec = 54
         return _quotes(conn, skus, fx, admin)
+
+
+def converted(value, currency, fx, cross):
+    """Convert original units directly, rounding only the two display amounts."""
+    rate = Decimal(fx["rate"]) if fx["rate"] else None
+    usd = cny = cross_info = None
+    if value is not None:
+        value = Decimal(value)
+        if currency == "CNY":
+            cny = value
+            if rate:
+                usd = value / rate
+        else:
+            if currency == "USD":
+                usd = value
+            elif currency in cross:
+                cross_info = cross[currency]
+                usd = value * cross_info["usd_per_unit"]
+            if rate and usd is not None:
+                cny = usd * rate
+    return {
+        "reference_usd": money(usd),
+        "reference_cny": money(cny),
+        "original_amount": money(value),
+        "original_currency": currency if value is not None else None,
+        "cross_rate": cross_info,
+        "conversion_status": "missing_cross_rate"
+        if value is not None and usd is None and currency != "CNY"
+        else "missing_fx"
+        if value is not None and not rate
+        else "ok"
+        if value is not None
+        else None,
+    }
+
+
+def market_sample(sample, fx, cross):
+    if not sample:
+        return None
+    currency = sample["currency"]
+    upper = converted(sample.get("amount_max"), currency, fx, cross)
+    return {
+        **converted(sample["amount"], currency, fx, cross),
+        "original_amount_max": upper["original_amount"],
+        "reference_usd_max": upper["reference_usd"],
+        "reference_cny_max": upper["reference_cny"],
+        "merchant": sample["merchant"],
+        "source_url": sample["url"],
+        "source_quoted_at": sample.get("source_quoted_at"),
+        "basis": sample["basis"],
+        "unit": sample["unit"],
+    }
 
 
 def _quotes(conn, skus, fx, admin):
@@ -66,9 +114,7 @@ def _quotes(conn, skus, fx, admin):
             (skus,),
         )
     }
-    cross = {
-        r["currency"]: r for r in many(conn, "SELECT * FROM cross_rate WHERE day=%s", (fx["day"],))
-    }
+    cross = daily_crosses(conn, fx["day"])
     result = {}
     for sku in skus:
         result[sku] = []
@@ -103,22 +149,6 @@ def _quotes(conn, skus, fx, admin):
                 status = "failed"
             elif idx in pending:
                 status = pending[idx]
-            usd = cny = None
-            cross_info = None
-            if value is not None:
-                rate = Decimal(fx["rate"]) if fx["rate"] else None
-                if currency == "CNY":
-                    cny = value
-                    if rate:
-                        usd = value / rate
-                else:
-                    if currency == "USD":
-                        usd = value
-                    elif currency in cross:
-                        cross_info = cross[currency]
-                        usd = value * cross_info["usd_per_unit"]
-                    if rate and usd is not None:
-                        cny = usd * rate
             auto = status == "fresh"
             row = {
                 "sku": sku,
@@ -126,18 +156,7 @@ def _quotes(conn, skus, fx, admin):
                 "label": label,
                 "mode": mode,
                 "status": status,
-                "reference_usd": money(usd),
-                "reference_cny": money(cny),
-                "original_amount": money(value),
-                "original_currency": currency if value is not None else None,
-                "cross_rate": cross_info,
-                "conversion_status": "missing_cross_rate"
-                if value is not None and usd is None and currency != "CNY"
-                else "missing_fx"
-                if value is not None and not fx["rate"]
-                else "ok"
-                if value is not None
-                else None,
+                **converted(value, currency, fx, cross),
                 "adopted_rate": fx["rate"],
                 "fx_version": fx["version"],
                 "rule_version": rule["version"],
@@ -149,6 +168,9 @@ def _quotes(conn, skus, fx, admin):
             }
             if admin:
                 row.update(
+                    market_sample=market_sample(evidence.get("sample"), fx, cross)
+                    if mode == "auto" and rule["enabled"] and obs and obs["expires"] > datetime.now(UTC)
+                    else None,
                     version=override.get("version", 0),
                     evidence=evidence,
                     failure=failure["evidence"] if failure else None,

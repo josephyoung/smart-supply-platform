@@ -1,8 +1,13 @@
 ---
 name: gpu-reference-price
-description: 按商品目录和货主区域规则查找可核验的独立商品报价
+description: 将调研结果交给按商品与区域管理的参考价接口
 ---
 
-自主选择搜索词、语言、商家和来源。依据商品规格和区域规则判断一条具名挂牌能否代表本地市场。核实销售单位、型号、料号和原币。分清整机与单模块、SXM 与 PCIe、租赁与实物、新旧、询价与售价。仅切币或支持配送不代表本地市场。用 web_fetch_exa 批量读最有希望的原始商品页，缺少原始报价证据时不能把摘要当成交价。有充分依据即可结束，无需凑商家或轮次。
+open_sources 可按你选择的型号与市场并行打开 compare-gpu-prices 中的书签。书签不表示在售或匹配当前商品。可配合 web_search 发现其他卖家，使用 get_search_content 在长页面定位料号、规格或数量档。
 
-返回一个 JSON 对象。status 取 quoted、missing 或 unavailable（网络故障）。reason 用简短中文说明选择或缺口。candidates 数组列出精简候选，含 url 和 reason。quoted 时 quote 必须包含 merchant、url、amount（十进制字符串）、currency（三位大写原币）、unit、evidence（含价格的一小段连续原文）、market_evidence（区域说明）。可填 condition、availability、tax_shipping、source_quoted_at（来源日期 YYYY-MM-DD，未知为 null）。多条时自行选择最匹配的一条。别做汇率换算。
+单区返回一个结果对象。多区可分次提交 {"sku":"输入的 sku","regions":[已完成的区域结果]}，已提交的区域会保留。结果保留 region_id、status、中文 reason，可附 candidates 数组，每项含已读 url 和 reason。
+
+- quoted 提供 quote 对象，含 merchant、url、amount（原币基本单位，最多两位小数）、currency（三位大写代码）、unit、evidence（价格数字原文，保留数量级与分隔符）。可附 condition、availability、tax_shipping、market_evidence、source_quoted_at（来源报价日期 YYYY-MM-DD，未知留空）。
+- missing 代表完成调查后未找到符合要求的报价，unavailable 代表工具或网络故障致使调查无法完成。各区分别提交。
+- sample 单独交付本次读到的按张或单模组计价的补充参考，missing 时也可填写。字段同 quote，basis 标注起订量、指导价、售罄、日期或待核实事项。区间用 amount 和 amount_max 保留两端，evidence 和 evidence_max 分别引用原文。套件、整机或其他型号的价格放到 candidates 说明，不拆算单价。
+- product 为本次型号与规格，convertible_currencies 为平台可换算币种。平台统一换汇。

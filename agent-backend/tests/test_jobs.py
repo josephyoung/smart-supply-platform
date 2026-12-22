@@ -1,6 +1,5 @@
 import json
 from datetime import timedelta
-from decimal import Decimal
 
 import pytest
 
@@ -135,9 +134,17 @@ def test_native_receipt_isolation():
         {"type": "tool_execution_start", "toolCallId": "a", "args": {"urls": [URL, url2]}},
         {
             "type": "tool_execution_end",
-            "toolName": "mcp__exa__web_fetch_exa",
+            "toolName": "fetch_content",
             "toolCallId": "a",
-            "result": {"content": [{"text": f"URL: {URL}\nUSD 230\nURL: {url2}\nUSD 240"}]},
+            "result": {
+                "structuredContent": {
+                    "urls": [
+                        {"url": URL, "content": "USD 230"},
+                        {"url": url2, "content": "USD 240"},
+                        {"url": "https://unrequested.example", "content": "USD 999"},
+                    ]
+                }
+            },
         },
         {
             "type": "message_end",
@@ -148,11 +155,10 @@ def test_native_receipt_isolation():
     result.verify(URL, "USD 230")
     with pytest.raises(pi.ResearchError):
         result.verify(URL, "USD 240")
-    assert research.matches_amount(Decimal("22376.45"), "USD 22,376.45")
-    assert not research.matches_amount(Decimal("376.45"), "USD 22,376.45")
+    assert set(result.pages) == {URL, url2}
 
 
-def test_news_worker_and_rss(api, monkeypatch):
+def test_news_worker_and_rss(api, monkeypatch, approve_news):
     cat = ok(api.post("/admin/news-categories", json={"name": "新类", "description": "新描述"}))
     selected = []
 
@@ -207,10 +213,13 @@ def test_news_worker_and_rss(api, monkeypatch):
 
 def test_scheduler_and_recovery(api, monkeypatch):
     configure(api)
+    with db() as conn:
+        conn.execute("UPDATE fx_schedule SET due=now()")
     worker.tick()
     worker.tick()
     queue = ok(api.get("/admin/runs"))["items"]
-    assert len(queue) == 11
+    assert len(queue) == 12
+    assert sum(j["kind"] == "fx" for j in queue) == 1
     taken = worker.claim()
     with db() as c:
         c.execute("UPDATE run SET deadline=now()- %s WHERE id=%s", (timedelta(seconds=2), taken["id"]))
