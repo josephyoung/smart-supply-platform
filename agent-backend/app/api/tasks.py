@@ -35,6 +35,7 @@ class Source(Form):
     instruction: str = Field(max_length=3000, default="")
     interval_minutes: int = Field(default=120, ge=1, le=43200)
     enabled: bool = True
+    # Keep the legacy form value for existing clients. Only NewsRun may request a backfill.
     backfill_days: int = Field(default=30, ge=1, le=3650, description="首次采集或变更配置后的回溯天数")
 
 
@@ -211,8 +212,8 @@ def save(conn, ident, body, create=False):
     return get(
         conn,
         """UPDATE news_source SET
-        scan_version=CASE WHEN (name,kind,url,instruction,backfill_days) IS DISTINCT FROM
-            (%(name)s,%(kind)s,%(url)s,%(instruction)s,%(backfill_days)s)
+        scan_version=CASE WHEN (name,kind,url,instruction) IS DISTINCT FROM
+            (%(name)s,%(kind)s,%(url)s,%(instruction)s)
             THEN version+1 ELSE scan_version END,
         name=%(name)s,kind=%(kind)s,url=%(url)s,instruction=%(instruction)s,
         interval_minutes=%(interval_minutes)s,enabled=%(enabled)s,backfill_days=%(backfill_days)s,version=version+1,due=now() WHERE id=%(id)s RETURNING *""",
@@ -272,18 +273,47 @@ def start_news(body: NewsRun, conn: DB):
     )
 
 
+def run_view(row):
+    """The console expects a status code. Keep Pi's notes in a separate field."""
+    if row["kind"] != "news":
+        return row
+    data = dict(row["result"] or {})
+    if row.get("news_retry_of"):
+        data["retry_of"] = str(row["news_retry_of"])
+    if not data:
+        return row
+    data["pending_count"] = len(data.get("unresolved") or [])
+    data["has_continuation"] = bool((data.get("continuation") or "").strip())
+    if data.get("outcome") == "partial":
+        if data.get("reason") and not data.get("error_code") and data["reason"] != "incomplete_scan":
+            data.setdefault("agent_reason", data["reason"])
+        # Preserve technical failures that the existing console can describe.
+        cause = data.get("error_code") or data.get("repair_error")
+        if data.get("continuation_stopped") == "token_budget_exhausted":
+            data["reason"] = "token_budget_reached"
+        elif cause in (
+            "agent_timeout",
+            "rate_limited",
+            "missing_model_configuration",
+            "install_pi_runtime",
+        ):
+            data["reason"] = cause
+        else:
+            data["reason"] = "incomplete_scan"
+    return {**row, "result": data}
+
+
 @admin.get("/runs", response_model=res.Items[res.Run])
 def runs(conn: DB, offset: Offset = 0, limit: Limit = 50):
-    return {
-        "items": many(
-            conn, "SELECT * FROM run ORDER BY created DESC,id DESC LIMIT %s OFFSET %s", (limit, offset)
-        )
-    }
+    rows = many(
+        conn, "SELECT * FROM run ORDER BY created DESC,id DESC LIMIT %s OFFSET %s", (limit, offset)
+    )
+    return {"items": [run_view(row) for row in rows]}
 
 
 @admin.get("/runs/{ident}", response_model=res.Run)
 def status(ident: UUID, conn: DB):
-    return get(conn, "SELECT * FROM run WHERE id=%s", (ident,))
+    return run_view(get(conn, "SELECT * FROM run WHERE id=%s", (ident,)))
 
 
 @admin.post("/runs/{ident}/retry", status_code=202, response_model=res.Submitted)
@@ -297,6 +327,17 @@ def retry(ident: UUID, conn: DB):
         )
     ):
         raise HTTPException(409, "failed_run_required")
+    retry_of = None
+    if job["kind"] == "news" and job["result"].get("window"):
+        # The cursor and evidence are meaningful only for the original source and scope.
+        lock(conn, "scheduler")
+        source = get(
+            conn, "SELECT scan_version FROM news_source WHERE id=%s FOR SHARE", (job["target"],)
+        )
+        prompt = get(conn, "SELECT scan_version FROM agent_prompt WHERE kind='news' FOR SHARE")
+        if source["scan_version"] > job["version"] or prompt["scan_version"] > job["prompt_version"]:
+            raise HTTPException(409, "configuration_changed")
+        retry_of = ident
     return schedule(
         conn,
         job["kind"],
@@ -305,4 +346,5 @@ def retry(ident: UUID, conn: DB):
         job["preview"],
         draft=job["prompt_override"],
         backfill_days=job["news_backfill_days"],
+        retry_of=retry_of,
     )

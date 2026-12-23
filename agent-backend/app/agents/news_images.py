@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from bs4.exceptions import ParserRejectedMarkup
 from pydantic import BaseModel, ValidationError
 
-from app.domain import media
+from app.domain import media, news_card
 
 from . import pi
 
@@ -277,6 +277,7 @@ class Choice(BaseModel):
     index: int
     image_indexes: list[int]
     image_urls: list[str] = []
+    theme: str | None = None
     alt: str | None = None
     reason: str
 
@@ -297,6 +298,9 @@ def review(items, catalog):
             {
                 "index": i,
                 "title": item.title,
+                "source_name": item.source_name,
+                "summary": item.summary,
+                "previous_theme": item.theme,
                 "url": item.url,
                 "text_only": item.url in catalog.text_only,
                 "image_candidates": candidates(options),
@@ -306,7 +310,11 @@ def review(items, catalog):
                 "issues": catalog.issues.get(item.url, []),
             }
         )
-    request = {"articles": articles, "response_schema": Review.model_json_schema()}
+    request = {
+        "articles": articles,
+        "themes": news_card.themes(),
+        "response_schema": Review.model_json_schema(),
+    }
     try:
         receipt = pi.run("news-images", request)
     except (pi.ResearchError, OSError, ValueError) as exc:
@@ -333,6 +341,8 @@ def review(items, catalog):
         # URLs are checked again against this article's receipt before any download.
         item.image_urls = list(dict.fromkeys([*approved, *choice.image_urls]))
         item.image_note = choice.reason
+        if "theme" in choice.model_fields_set:
+            item.theme = choice.theme
         item.alt = choice.alt or "原文配图"
         catalog.reviewed.add(item.url)
     return receipt

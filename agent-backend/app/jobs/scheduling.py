@@ -102,30 +102,38 @@ def enqueue(
     draft,
     backfill_days=None,
     model_revision=1,
+    retry_of=None,
 ):
     args = (kind, target, version, sku, preview, prompt_version, draft)
     row = one(
         conn,
         """INSERT INTO run(kind,target,version,sku,preview,prompt_version,prompt_override,
-        news_backfill_days,model_revision) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        news_backfill_days,model_revision,news_retry_of) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING id""",
-        (*args, backfill_days, model_revision),
+        (*args, backfill_days, model_revision, retry_of),
     )
     if not row:
         row = get(
             conn,
-            """SELECT id,news_backfill_days FROM run WHERE kind=%s AND target=%s AND version=%s
+            """SELECT id FROM run WHERE kind=%s AND target=%s AND version=%s
           AND sku IS NOT DISTINCT FROM %s AND preview=%s AND prompt_version=%s
-          AND prompt_override IS NOT DISTINCT FROM %s AND state IN ('queued','running')""",
-            args,
+          AND prompt_override IS NOT DISTINCT FROM %s AND state IN ('queued','running')
+          AND news_backfill_days IS NOT DISTINCT FROM %s AND news_retry_of IS NOT DISTINCT FROM %s""",
+            (*args, backfill_days, retry_of),
         )
-        if backfill_days is not None and backfill_days != row["news_backfill_days"]:
-            raise HTTPException(409, "news_collection_in_progress")
     return row["id"]
 
 
 def schedule(
-    conn, kind, target=None, sku=None, preview=False, due_only=False, draft=None, backfill_days=None
+    conn,
+    kind,
+    target=None,
+    sku=None,
+    preview=False,
+    due_only=False,
+    draft=None,
+    backfill_days=None,
+    retry_of=None,
 ):
     lock(conn, "scheduler")
     version = get(conn, "SELECT version FROM agent_prompt WHERE kind=%s", (kind,))["version"]
@@ -184,6 +192,7 @@ def schedule(
                     draft,
                     backfill_days,
                     product["model_revision"],
+                    retry_of,
                 )
             )
         if due_only:

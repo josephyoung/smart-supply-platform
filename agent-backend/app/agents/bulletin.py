@@ -33,6 +33,7 @@ class Dispatch(BaseModel):
         max_length=2000,
     )
     image_urls: list[str] = []
+    theme: str | None = None
     image_note: str | None = None
     alt: str = "资讯配图"
     publish: bool
@@ -87,6 +88,7 @@ def bind_news(payload, response, context):
     if not isinstance(payload.get("items"), list):
         raise pi.SubmissionError("invalid_research_fields", response.calls)
     pending = {r["url"] for r in context.get("unresolved", []) if isinstance(r.get("url"), str)}
+    pending.update(r["url"] for r in context.get("correction", {}).get("issues", []) if r.get("url"))
     if isinstance(payload.get("resolved"), list):
         for row in payload["resolved"]:
             try:
@@ -163,7 +165,9 @@ def prepare_news(context, report, raw, feed):
 
 def repair_news(report, raw, correct):
     """Only Pi can substitute a different source. Never discard a valid sibling."""
-    if not report.unresolved and (not report.more or report.request_followup):
+    # A progress cursor is not a submission error. Preserve Pi's decision
+    # whether to follow it immediately, without spending another correction turn.
+    if not report.unresolved:
         return
     progress = {"issues": report.unresolved}
     if report.more:
@@ -183,13 +187,19 @@ def repair_news(report, raw, correct):
         report.reason = fixes.reason or report.reason
     report.resolved.extend(fixes.resolved)
     pending = {row["index"]: row for row in report.unresolved}
+    resolved = {row.url for row in fixes.resolved}
+    for key, row in list(pending.items()):
+        if row.get("url") in resolved:
+            pending.pop(key)
     known = {item.url for item in report.items}
     for item in fixes.items:
         index = item.repair_index
         if index is None:
             index = next((i for i, row in pending.items() if row["url"] == item.url), None)
         if item.url in known:
-            if index in pending and pending[index].get("url") == item.url:
+            # A repair_index can refer to an already verified canonical item.
+            # Only Pi may declare these links equivalent.
+            if index in pending:
                 pending.pop(index)
                 report.recovered += 1
             continue
@@ -217,7 +227,7 @@ def repair_news(report, raw, correct):
             report.omitted.append(issue)
             report.unresolved.append(issue)
     if report.unresolved and fixes.reason:
-        report.repair_error = fixes.reason
+        report.reason = fixes.reason
 
 
 def bind(response, context):
@@ -228,6 +238,12 @@ def bind(response, context):
             "items": response.records("items", "url"),
             "resolved": response.records("resolved", "url"),
         }
+        # A progress-only submission may omit the last cursor. A final clear is authoritative.
+        if payload.get("more") and "continuation" not in payload:
+            for part in reversed(response.submissions[:-1]):
+                if "continuation" in part or part.get("more") is False:
+                    payload["continuation"] = part.get("continuation") or ""
+                    break
     if payload.get("status") == "unavailable":
         if not payload.get("items"):
             raise research.unavailable(response)

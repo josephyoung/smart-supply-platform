@@ -93,6 +93,32 @@ Pi 可用 `source_check` 追溯一条说法的来源，插件提供原文位置�
 
 任务详情中 `result.calls` 是工具回执，`read_urls` 是已读取的原页，`unread_urls` 是未读到的链接。搜索摘要仅作线索。用 `prior_attempt` 看重试前的结果。Pi 在每个区域自主选择 `delivery=final` 直接交付或 `delivery=draft` 请求独立复核。复核未完成时，回执包含 `status=review_pending`、`outcome=partial`、`draft` 和 `review.pending`。草稿仅供管理端诊断，公开接口保留仍有效的旧价，可用 `POST /admin/runs/{ident}/retry` 补查。技术错误码看 `reason`，模型提供的失败说明看 `agent_reason`。
 
+### 资讯增量采集与配图
+
+定时任务和管理端直接点“抓取资讯”都查最新消息。常规采集将“本次重新回溯”留空。来源表单里原有的“首次回溯”数值为兼容旧客户端保留，调度器不读取它。即使表单里存了 30 天，也不会自动回查 30 天。
+
+| 触发方式 | 后端实际范围 | 如何检查 |
+|---|---|---|
+| 首次采集、切换来源或更换采编要求 | 从北京时间当天零点至本次任务开始时刻 | `result.window.mode=incremental`，`since` 是零点 |
+| 日常定时或手动采集 | 接上同一来源上次正式增量任务的截止时间。跨零点保留相邻采集周期的尾段，长时间停机后从当天开始 | 上一轮 `until` 等于本轮 `since`。没有新消息也能正常完成，`added=0` |
+| 预览 | 读取当前进度，不上架、不写稿、不推进正式进度 | `POST /admin/news-runs` 传 `{"source_id":"industry","preview":true}` |
+| 主动补历史 | 在本次请求中明确传 `backfill_days`。例如传 3 即今天和前两个自然日 | `mode=backfill`。回补独立排队，常规任务优先。相同的待处理请求合并 |
+| 重试某次任务 | `POST /admin/runs/{id}/retry` 仅恢复指定任务的时间范围与未核实线索。来源或采编要求已改变时返回 409 | `mode=resume`，`result.retry_of` 指向原任务。不会把旧进度带到下轮定时任务 |
+
+例如 09:47 已收到有效稿件，另有一页未核实，11:47 的常规任务仍查 09:47 到 11:47 的新消息。上轮剩余问题可在该任务点“重试”。整轮执行失败时不会推进进度。手动回补也不会挤掉增量任务。跨天的首发时刻按时区换算，只有来源日期的稿件按自然日核实及去重。已有文章依然按发布时间展示，采集时间单独保存。
+
+**任务结果**　`state` 表示任务进程状态，`result.outcome` 表示覆盖范围。部分完成时保留已入库稿件，`reason` 为可识别的状态码，Pi 的说明在 `agent_reason`。查看 `pending_count`、`has_continuation`、`unresolved`、`repair_error` 和 `continuation_stopped` 可区分待核链接、剩余目录、补正失败或预算耗尽。仍有目录待查时，已发现但遗漏的条目可以是 0。RSS 中有明确日期且超出本次范围的条目计入 `feed_outside_window`，不会反复消耗模型调用。
+
+**责任与维护**　[采编 Skill](.pi/skills/industry-news/SKILL.md) 直接维护官方入口、原文核实、时间与主题要求。Pi 按单个来源选择搜索入口、判断相关性、审稿并选图，可分批交付。后端负责调度、日期比较、去重、保存、接口及人工编辑保护。只有实际提交缺陷才触发补正，剩余目录和错误分开记录。需要复核的图片由 [配图 Skill](.pi/skills/news-images/SKILL.md) 批量处理。
+
+**图片顺序**　优先用同篇原文、订阅或原页元数据中 Pi 核实的图片。封面采用第一张可用图，正文采用第二张，只有一张时共用。原图存入媒体库并保留来源地址，同一文件按内容复用。无可用原图时，由 Pi 从 [本地示意图清单](.pi/skills/news-images/illustrations.json) 选择与主题匹配的文件。缺少合适素材时使用无字默认插图。示意图只保存地址，`alt` 标明平台配图。管理端的任务结果 `items[].image_origin` 记录 `source`、`illustration`、`default` 或 `preserved`。
+
+**升级与存量处理**　先备份数据库，停止旧 worker，部署同一版本的 API、worker、Skill 和 assets。执行 `python -m app.storage.db` 后检查 `GET /health/ready` 已包含迁移 `017_news_incremental.sql`，再恢复进程。迁移保留原有定时开关、历史记录与人工选图。客户接口读取旧自动标题卡时优先给出可用的其他已存图片或无字默认图。原稿与人工内容保留。
+
+- `python -m app.jobs.repair_news_images` 只列出待处理的旧自动配图，不联网、不调用 Pi。
+- `python -m app.jobs.repair_news_images --apply` 重新核对相应原页并替换自动图片，可能消耗模型和网络额度。复核失败或修复期间有人改稿时保留当前记录。重复执行会跳过已修好的稿件。
+- `--include-fallbacks` 可再次检查已使用示意图的文章是否有了原图。`--generic 文章ID` 仅用于人工确认误选站点徽标的未编辑稿件。上述选项默认都只预览。
+
 ### 调度和用量
 
 - `GET /admin/collection-health` 返回 `mode`、进程心跳、待处理数、到期目标和采集间隔过长的区域。`scheduled` 表示存在扫描定时任务的进程，`queue_only` 表示只处理已入队任务及必要汇率查询，`offline` 表示没有最近的心跳。
@@ -163,7 +189,7 @@ Pi 在提交时可用 `final=true` 结束已完成的工具调用，未交齐的
 2. 读 `GET /admin/products/h100/references`。初始四个区域键依次是 `CN_MAINLAND`、`NORTH_AMERICA`、`EUROPE`、`APAC_EX_CN`。例如首次 PATCH 同一路径传 `{"changes":{"NORTH_AMERICA":{"expected_version":0,"value":"23900.00"}}}`。以 7.1200 换算应得 170168.00。省略区域保留原值。原值回填保留自动模式，显式 `mode=manual` 可锁定同额。清空已有值传 value 为 null，也可传 `mode=clear`。放弃人工优先时传 `{"changes":{"NORTH_AMERICA":{"expected_version":1,"mode":"auto"}}}`。
 3. 读 `GET /admin/market-rules`，只 PATCH 需要改变的区域，例如 `{"changes":{"NORTH_AMERICA":{"expected_version":1,"instruction":"核实美国商家对当前型号单模块的公开美元标价，注明销售单位。","interval_minutes":360,"valid_hours":48}}}`。空规则不调度。保存后仅变更区域升级版本并标记到期，常驻 worker 下次调度时覆盖启用目录。旧版任务迟到不能写入新版，历史记录可查。规则修改可能产生相同价、新价或无报价。
 4. 单项手动采集用 `POST /admin/market-runs` 传 `{"sku":"h100","region":"NORTH_AMERICA","preview":true}`。省略 SKU 或区域会扩大至对应的所有启用项。改为 false 才将该次结果作为正式观察记录，手工价和清空模式优先。预览任务不会阻止单独的定时任务。
-5. `POST /admin/news-runs` 传 `{"source_id":"industry","preview":true}`。默认来源每 120 分钟到期。正式采编时 Pi 根据启用分类判断主分类，缺乏依据时留待分类。模型判断可发布的新稿站内上架，其余保留待核。优先保存原文配图，缺图时生成本篇标题卡，最后回退到默认资讯图。编辑使用一份含 `## 摘要` 和 `## 正文` 的 Markdown，正文要有文字和已保存的有效图片。相同来源重抓不覆盖人工内容和展示状态。
+5. `POST /admin/news-runs` 传 `{"source_id":"industry","preview":true}`。默认来源每 120 分钟到期。正式采编时 Pi 根据启用分类判断主分类，缺乏依据时留待分类。模型判断可发布的新稿站内上架，其余保留待核。图片和历史回补见[资讯增量采集与配图](#资讯增量采集与配图)。编辑使用一份含 `## 摘要` 和 `## 正文` 的 Markdown，正文要有文字和已保存的有效图片。相同来源重抓不覆盖人工内容和展示状态。
 6. 三类异步提交返回 HTTP 202 和 `job_id`、`job_ids`。按 ID 读取状态 queued、running、done、failed、cancelled。价格结果看 result.status 为 quoted、missing 或 review_pending；资讯看 outcome、added、duplicates、unresolved 和 continuation，区分已查完、部分完成及失败。preview 仅返回候选，不写公开内容。失败查 reason，配置变化导致取消后按新配置入队。每个任务独立，手动和调度生成的相同在途任务去重。worker 意外退出后，租约超时可重新领取。
 7. 已有自动报价时，`status` 标示原报价有效期内 `fresh` 或已过期 `expired`，`refresh_status` 单独表示排队 `queued`、采集中 `running`、失败 `failed` 或本次查无价格 `missing`。新报价成功后替换旧价。无历史报价时，`status` 可以是未配置 `unconfigured`、待采 `awaiting_collection` 或任务状态。手动报价 `manual` 和主动清空 `cleared` 优先，切回 `auto` 才恢复展示自动结果。历史接口保留每次查询的原始凭据与采集时的 `fx_at_collection`。
 

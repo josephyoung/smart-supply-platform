@@ -4,6 +4,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from app.agents.runtime import Attachment
+from app.domain import news_card
 from app.jobs import news_collection
 from app.storage.db import db, many, one, today
 
@@ -148,6 +149,7 @@ def prepare(job):
                 "kind": rule["kind"],
                 "url": rule["url"],
                 "instruction": rule["instruction"],
+                "themes": news_card.themes(),
                 "categories": many(
                     conn, "SELECT id,name,description FROM category WHERE enabled ORDER BY sort,seq"
                 ),

@@ -82,6 +82,7 @@ def test_article_keeps_selected_image_order_and_backups(api, monkeypatch, delive
             "delivery": delivery,
             "publish": True,
             "image_urls": selected,
+            "theme": "news-trade.webp",
         }
         return pi.Report({"items": [item]}, pages={link: page})
 
@@ -91,6 +92,7 @@ def test_article_keeps_selected_image_order_and_backups(api, monkeypatch, delive
     assert worker.once()
     result = api.get("/admin/runs/" + job).json()
     assert result["state"] == "done", result
+    assert result["result"]["items"][0]["image_origin"] == "source"
     row = api.get("/v1/news").json()["items"][0]
     fallback = row["image_fallbacks"]
     assert fallback[:2] == [row["cover"], row["body_image"]]
@@ -199,9 +201,9 @@ def test_news_cards_upgrade_to_reviewed_photos_and_preserve_manual_edits(api, mo
 
     monkeypatch.setattr(resources, "fetch", fetch)
     monkeypatch.setattr(pi, "run", run)
-    assert collect()["image_origin"] == "news-card"
+    assert collect()["image_origin"] == "default"
     row = api.get("/v1/news").json()["items"][0]
-    assert row["alt"] == news_card.LABEL and row["cover"] == row["body_image"]
+    assert row["alt"] == news_card.DEFAULT_ALT and row["cover"] == row["body_image"]
     assert fetched == []  # No Python article request and no unapproved image request.
     path = f"/admin/news/{row['id']}"
     old = api.get(path).json()
@@ -213,7 +215,7 @@ def test_news_cards_upgrade_to_reviewed_photos_and_preserve_manual_edits(api, mo
             "markdown": old["markdown"].replace("正文内容", "人工正文"),
         },
     ).json()
-    assert edited["cover"] != old["cover"] and edited["cover"] in edited["markdown"]
+    assert edited["cover"] == old["cover"] and edited["cover"] in edited["markdown"]
     selected.extend([1, 2, 3, 999, "invalid"])
     assert collect()["image_origin"] == "source"
     public = api.get("/v1/news").json()
@@ -297,7 +299,7 @@ def test_rss_late_attachment_only_revisits_missing_original(api, monkeypatch):
         assert job["state"] == "done", job
         return job["result"]
 
-    assert collect()["items"][0]["image_origin"] == "news-card"
+    assert collect()["items"][0]["image_origin"] == "default"
     attachment = '<enclosure url="https://news.example/photo.jpg" type="image/jpeg" length="42"/>'
     assert collect()["items"][0]["image_origin"] == "source"
     assert collect()["duplicates"] == 1

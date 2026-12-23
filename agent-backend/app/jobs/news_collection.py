@@ -3,6 +3,7 @@
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from itertools import batched
 from zoneinfo import ZoneInfo
 
@@ -19,86 +20,130 @@ from app.storage.db import db, lock, many, one
 BJ = ZoneInfo("Asia/Shanghai")
 
 
-def window(conn, job, rule):
-    # Scope progress to this source and instruction revision. Only a full
-    # non-preview scan can advance it. A forced historical query is independent.
-    override = job.get("news_backfill_days")
-    previous = one(
+def latest_since(conn, job, rule, end):
+    """Read the last live cutoff, never a historical cursor or its date range."""
+    last = one(
         conn,
-        """SELECT started,result->'window' AS span,result->'unresolved' AS pending,
-        result->>'outcome' AS outcome,result->>'continuation' AS continuation FROM run
-        WHERE kind='news' AND target=%s AND version BETWEEN %s AND %s AND prompt_version BETWEEN %s AND %s
-        AND NOT preview AND news_backfill_days IS NOT DISTINCT FROM %s
-        AND state IN ('done','failed')
-        AND result ? 'window' ORDER BY started DESC LIMIT 1""",
+        """SELECT result->'window'->>'until' AS cutoff FROM run
+        WHERE kind='news' AND target=%s AND version BETWEEN %s AND %s
+        AND prompt_version BETWEEN %s AND %s AND state='done' AND NOT preview
+        AND news_backfill_days IS NULL AND news_retry_of IS NULL
+        AND result->'window' ? 'since'
+        ORDER BY started DESC LIMIT 1""",
         (
             rule["id"],
             rule["scan_version"],
             job["version"],
             rule["prompt_scan_version"],
             job["prompt_version"],
-            override,
         ),
     )
+    midnight = end.replace(hour=0, minute=0, second=0, microsecond=0)
+    if last and last["cutoff"]:
+        prior = datetime.fromisoformat(last["cutoff"]).astimezone(BJ)
+        # Keep the crossing-midnight interval, without replaying a long outage.
+        earliest = midnight - min(timedelta(minutes=rule["interval_minutes"]), timedelta(days=1))
+        if earliest <= prior <= end:
+            return prior
+    return midnight
+
+
+def window(conn, job, rule):
     end = job["started"].astimezone(BJ)
-    # A follow-up requested by Pi belongs to the exact same task and time span.
     attempt = job.get("result") or {}
+    if job.get("news_retry_of") and not attempt.get("window"):
+        attempt = one(
+            conn,
+            "SELECT result FROM run WHERE id=%s AND target=%s AND kind='news'",
+            (job["news_retry_of"], rule["id"]),
+        )["result"]
     if attempt.get("window"):
-        previous = {
-            "span": attempt["window"],
-            "pending": attempt.get("unresolved", []),
-            "continuation": attempt.get("continuation"),
-            "outcome": "partial",
+        # Only a follow-up of this run or an explicit retry may see old leads.
+        span = {**attempt["window"], "mode": "resume"}
+    elif days := job.get("news_backfill_days"):
+        span = {
+            "mode": "backfill",
+            "timezone": "Asia/Shanghai",
+            "from": (end.date() - timedelta(days=days - 1)).isoformat(),
+            "until": end.isoformat(),
         }
-        end = datetime.fromisoformat(attempt["window"]["until"])
-    start = end.date() - timedelta(days=(override or rule["backfill_days"]) - 1)
-    mode = "backfill"
-    retry = []
-    if previous and (not override or previous["outcome"] != "complete"):
-        if previous["outcome"] == "complete":
-            # Include the previous local calendar day for date-only publications
-            # and late indexing. URL/GUID identity prevents duplicates.
-            start = previous["started"].astimezone(BJ).date() - timedelta(days=1)
-            mode = "incremental"
-        else:
-            start = date.fromisoformat(previous["span"]["from"])
-            retry = previous["pending"] or []
-            mode = "resume"
+    else:
+        since = latest_since(conn, job, rule, end)
+        span = {
+            "mode": "incremental",
+            "timezone": "Asia/Shanghai",
+            "from": since.date().isoformat(),
+            "since": since.isoformat(),
+            "until": end.isoformat(),
+        }
+    first = date.fromisoformat(span["from"])
+    last = datetime.fromisoformat(span["until"])
     known = many(
         conn,
-        """SELECT title,url,published_at,published_on FROM article WHERE url IS NOT NULL
-        AND (collected_at >= %s OR published_at >= %s OR published_on >= %s)
+        """SELECT title,url,published_at,published_on FROM article
+        WHERE source_id=%s AND url IS NOT NULL AND
+        (published_at BETWEEN %s AND %s OR published_on BETWEEN %s AND %s
+        OR (published_at IS NULL AND published_on IS NULL AND collected_at >= %s))
         ORDER BY collected_at DESC NULLS LAST,id DESC""",
-        (start, start, start),
+        (
+            rule["id"],
+            datetime.combine(first, datetime.min.time(), BJ),
+            last,
+            first,
+            last.date(),
+            datetime.combine(first, datetime.min.time(), BJ),
+        ),
     )
     return {
-        "window": {
-            "from": start.isoformat(),
-            "until": end.isoformat(),
-            "timezone": "Asia/Shanghai",
-            "mode": mode,
-        },
+        "window": span,
         "known_articles": Attachment(known),
-        "unresolved": retry,
-        "continuation": previous["continuation"] if mode == "resume" else "",
-        "excluded": attempt.get("excluded", []),
+        "unresolved": attempt.get("unresolved") or [],
+        "continuation": attempt.get("continuation") or "",
+        "excluded": attempt.get("excluded") or [],
     }
+
+
+def within_window(span, instant=None, day=None):
+    """Compare typed dates without filling in a time or guessing a timezone."""
+    start = date.fromisoformat(span["from"])
+    end = datetime.fromisoformat(span["until"])
+    if instant and instant.tzinfo is not None:
+        since = (
+            datetime.fromisoformat(span["since"])
+            if span.get("since")
+            else datetime.combine(start, datetime.min.time(), BJ)
+        )
+        return since <= instant <= end
+    if day:
+        return start <= day <= end.astimezone(BJ).date()
+    return True
+
+
+def feed_in_window(span, published):
+    """Only skip an RSS/Atom entry with an explicit publication date outside this run."""
+    if not published:
+        return True
+    try:
+        day = date.fromisoformat(published)
+    except ValueError:
+        try:
+            instant = datetime.fromisoformat(published)
+        except ValueError:
+            try:
+                instant = parsedate_to_datetime(published)
+            except (ValueError, OverflowError, TypeError):
+                return True  # Pi sees the unparsed notation.
+        return within_window(span, instant=instant)
+    return within_window(span, day=day)
 
 
 def apply_window(report, span):
     """Compare only dates resolved by Pi, never infer one from text or retrieval time."""
-    start = date.fromisoformat(span["from"])
-    end = datetime.fromisoformat(span["until"])
     accepted = []
     for item in report.items:
-        if item.published_at:
-            instant = datetime.fromisoformat(item.published_at)
-            in_range = start <= instant.astimezone(BJ).date() and instant <= end
-        elif item.published_on:
-            in_range = start <= date.fromisoformat(item.published_on) <= end.astimezone(BJ).date()
-        else:
-            in_range = True
-        if in_range:
+        instant = datetime.fromisoformat(item.published_at) if item.published_at else None
+        day = date.fromisoformat(item.published_on) if item.published_on else None
+        if within_window(span, instant, day):
             accepted.append(item)
         else:
             report.excluded.append(
@@ -166,6 +211,7 @@ def illustrations(job, items, catalog, known, raw):
             item
             for item in pending
             if item.url in shared
+            or (job is None and not files[item.url])
             or (
                 not files[item.url]
                 and (item.image_urls or (item.delivery == "final" and not item.image_note))
@@ -189,10 +235,14 @@ def illustrations(job, items, catalog, known, raw):
 def investigate(job, context, rule):
     feed = {}
     duplicates = 0
+    skipped_by_date = 0
     if rule["kind"] == "rss":
         entries = resources.feed(rule["url"])
         with db() as conn:
             for url, entry in entries.items():
+                if not feed_in_window(context["window"], entry.get("published")):
+                    skipped_by_date += 1
+                    continue
                 existing = news.existing(conn, rule["id"], entry["id"], url.split("#", 1)[0])
                 # A later feed edition may supply the original after a text-only release.
                 if (
@@ -201,11 +251,12 @@ def investigate(job, context, rule):
                     or (entry.get("published") and news.can_enrich_time(existing))
                 ):
                     feed[url] = entry
-        duplicates = len(entries) - len(feed)
+        duplicates = len(entries) - len(feed) - skipped_by_date
     data = {
         "window": context["window"],
         "items": [],
         "duplicates": duplicates,
+        "feed_outside_window": skipped_by_date,
         "discovered": duplicates,
         "omitted": [],
         "excluded": [],
@@ -235,7 +286,7 @@ def investigate(job, context, rule):
         except pi.ResearchError as exc:
             raw.calls.extend(exc.trace)
             raw.skill_revision = exc.skill_revision or raw.skill_revision
-            data.update(more=True, reason=str(exc))
+            data.update(more=True, reason=str(exc), error_code=str(exc))
             if exc.detail:
                 data["agent_reason"] = exc.detail
             if not data["continuation"]:
@@ -258,7 +309,7 @@ def investigate(job, context, rule):
         if report.repair_error:
             data["repair_error"] = report.repair_error
         if report.reason:
-            data["reason"] = report.reason
+            data["agent_reason"] = report.reason
         if not job["preview"] and report.items:
             with db() as conn:
                 known = {
@@ -329,9 +380,16 @@ def store_item(conn, job, item, files, feed):
                 ),
             )
             existing = news.existing(conn, job["target"], external, link.split("#")[0])
-        if files and news.replace_image(conn, existing, files, alt=item.get("alt")):
+        upgrade = bool(
+            existing.get("cover_origin") != "illustration"
+            and item.get("theme")
+            and item["theme"] in news_card.themes()
+        )
+        if (files or upgrade) and news.replace_image(
+            conn, existing, files, alt=item.get("alt"), use_fallback=upgrade, theme=item.get("theme")
+        ):
             existing = news.existing(conn, job["target"], external, link.split("#")[0])
-            item["image_origin"] = "source"
+            item["image_origin"] = existing["cover_origin"]
         else:
             item["image_origin"] = "preserved"
         # Keep recording incoming source revisions without replacing the owner's edits.
@@ -340,11 +398,12 @@ def store_item(conn, job, item, files, feed):
         body_image = news.present(conn, existing, False)["body_image"]
     else:
         pictures = news.save_photos(conn, files, sources=sources)
-        cover = pictures[0] if pictures else news_card.save(conn, item["title"], item["source_name"])
+        if pictures:
+            cover, alt, item["image_origin"] = pictures[0], item.get("alt") or "原文配图", "source"
+        else:
+            cover, alt, item["image_origin"] = news_card.fallback(item.get("theme"))
         body_image = pictures[1] if len(pictures) > 1 else cover
         alternatives = pictures[2:]
-        alt = (item.get("alt") or "原文配图") if pictures else news_card.LABEL
-        item["image_origin"] = "source" if pictures else "news-card"
     if item["image_origin"] == "source":
         item["saved_image_urls"] = [data.url for data in files if getattr(data, "url", None)]
     markdown = f"## 摘要\n\n{item['summary']}\n\n## 正文\n\n{news.image_markup(alt, body_image)}\n\n{item['body']}"
@@ -364,7 +423,14 @@ def store_item(conn, job, item, files, feed):
         visible=item["publish"],
         cover=cover,
     )
-    return news.insert(conn, story, agent=True, alternatives=alternatives, sources=sources)
+    return news.insert(
+        conn,
+        story,
+        agent=True,
+        alternatives=alternatives,
+        sources=sources,
+        cover_origin=item["image_origin"],
+    )
 
 
 def finish(conn, job, result, assets, feed):
@@ -397,7 +463,7 @@ def finish(conn, job, result, assets, feed):
             result["article_ids"].append(ident)
     result["omitted_count"] = len(result["omitted"])
     result["excluded_count"] = len(result.get("excluded", []))
-    unfinished = bool(result.get("more") or result["omitted"])
+    unfinished = bool(result.get("more") or result["omitted"] or result["unresolved"])
     valid = len(result["items"]) if job["preview"] else len(result["article_ids"])
     result["accepted"] = valid
     result["outcome"] = "complete"
@@ -407,7 +473,7 @@ def finish(conn, job, result, assets, feed):
             result["reason"] = (
                 result["omitted"][0]["reason"]
                 if result["omitted"]
-                else result.get("reason") or "incomplete_scan"
+                else result.get("reason") or result.get("repair_error") or "incomplete_scan"
             )
             return "failed"
     return "done"
@@ -431,8 +497,8 @@ def continuation_state(job, result, state, context):
     # First delivery was committed before requeuing. Merge receipts, not DB writes.
     for key in ("read_urls", "article_ids"):
         result[key] = list(dict.fromkeys([*prior.get(key, []), *result.get(key, [])]))
-    for key in ("added", "duplicates", "discovered", "recovered"):
-        result[key] += prior.get(key, 0)
+    for key in ("added", "duplicates", "discovered", "recovered", "feed_outside_window"):
+        result[key] = result.get(key, 0) + prior.get(key, 0)
     items = {item["url"]: item for item in [*prior["items"], *result["items"]]}
     result["items"] = list(items.values())
     result["accepted"] = len(items) if job["preview"] else len(result["article_ids"])

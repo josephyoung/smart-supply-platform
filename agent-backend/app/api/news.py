@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field
 
 from app import contracts as res
-from app.domain import media, news, news_card
+from app.domain import media, news
 from app.storage.db import DB, Form, Limit, Offset, Text, Version, check, get, key, lock, many
 
 admin = APIRouter()
@@ -203,33 +203,19 @@ def edit(ident: int, body: Edit, conn: DB):
         values["publication_note"] = body.publication_note
     if not values["title"] or values["tags"] is None or not values["markdown"]:
         raise HTTPException(422, "missing_article_fields")
-    if (
-        values["title"] != row["title"]
-        and values["cover"] == row["cover"]
-        and values["alt"] == row["alt"] == news_card.LABEL
-        and news.automatic_image(conn, row)
-    ):
-        old = news.image_markup(row["alt"], row["cover"])
-        if values["markdown"].count(old) == 1 and old in news.parts(values["markdown"])[1]:
-            values["cover"] = news_card.save(conn, values["title"], row["source_name"])
-            values["markdown"] = values["markdown"].replace(
-                old, news.image_markup(row["alt"], values["cover"]), 1
-            )
     paths = news.validate(conn, values["markdown"], values["cover"])
-    if values["image_alternatives"] and (
-        values["cover"] != row["cover"]
-        or (
-            values["markdown"] != row["markdown"]
-            and paths[:-1] != media.render(conn, row["markdown"])["images"]
-        )
+    if values["cover"] != row["cover"] or (
+        values["markdown"] != row["markdown"]
+        and paths[:-1] != media.render(conn, row["markdown"])["images"]
     ):
         values["image_alternatives"] = []
+        values["cover_origin"] = "manual"
     values["category_id"] = news.category(conn, values["category_id"], row["category_id"])
     values["tags"] = news.normalize(values["tags"])
     conn.execute(
         """UPDATE article SET title=%(title)s,markdown=%(markdown)s,tags=%(tags)s,
         published_at=%(published_at)s,published_on=%(published_on)s,publication_note=%(publication_note)s,
-        category_id=%(category_id)s,cover=%(cover)s,alt=%(alt)s,
+        category_id=%(category_id)s,cover=%(cover)s,alt=%(alt)s,cover_origin=%(cover_origin)s,
         image_alternatives=%(image_alternatives)s,updated=now(),version=version+1
         WHERE id=%(id)s""",
         values,

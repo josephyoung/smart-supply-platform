@@ -1,9 +1,8 @@
-"""Regression coverage for missing originals and an environment without system CJK fonts."""
+"""Regression coverage for original photos, fallback art and old title cards."""
 
 from io import BytesIO
 
 import httpx
-import pytest
 from PIL import Image
 
 from app.agents import news_images, pi, resources
@@ -58,21 +57,26 @@ def test_graph_across_scripts_exposes_original_and_not_unrelated_objects():
     assert news_images.discover(HOST, {}, style)[0]["url"] == HOST + "/stage.png"
 
 
-def test_cjk_cards_use_packaged_font_and_never_copy_the_global_default(api, monkeypatch):
-    news_card.font_path.cache_clear()
-    monkeypatch.delenv("SUPPLY_NEWS_FONT", raising=False)
-    assert news_card.font_path() == str(news_card.BUNDLED_FONT)
-    a = news_card.render("商务部发布进出口公告", "商务部")
-    b = news_card.render("海关总署发布新规", "海关总署")
-    assert a != b and a != (media.ASSETS / "news-default.webp").read_bytes()
-    with Image.open(BytesIO(a)) as image:
-        assert image.size == (1200, 675)
+def test_default_is_a_shared_local_illustration_and_legacy_cards_are_not_public(api):
+    data = api.get(news_card.DEFAULT).content
+    with Image.open(BytesIO(data)) as image:
+        assert image.width >= 960 and image.width > image.height
         image.load()
-    monkeypatch.setattr(news_card, "font_path", lambda: None)
     with db() as conn:
-        for title in ("标题一", "标题二"):
-            assert news_card.save(conn, title, "机构") == news_card.DEFAULT
-        assert not many(conn, "SELECT 1 FROM media WHERE origin='news-card'")
+        old = media.save_image(conn, photo("card"), "legacy-card.webp", "news-card")["url"]
+        story = seed(conn, "old-card", old)
+        upload = media.save_image(conn, photo("manual"), "manual.webp", "upload")["url"]
+        manual = seed(conn, "old-manual", upload)
+    public = api.get(f"/v1/news/{story}").json()
+    assert public["cover"] == public["body_image"] == news_card.DEFAULT
+    assert public["alt"] == news_card.DEFAULT_ALT
+    assert old not in public["markdown"] and news_card.LABEL not in public["html"]
+    assert old not in public["image_fallbacks"]
+    assert api.get(f"/admin/news/{story}").json()["cover"] == old
+    assert api.get(f"/v1/news/{manual}").json()["cover"] == upload
+    assert news_card.fallback("../rack.webp")[0] == news_card.DEFAULT
+    assert news_card.fallback("https://untrusted.example/other.webp")[0] == news_card.DEFAULT
+    assert all(media.usable_source((media.ASSETS / asset).read_bytes()) for asset in news_card.themes())
 
 
 def test_retry_transient_image_without_searching_again():
@@ -119,11 +123,31 @@ def test_repair_binds_original_to_its_own_article_and_skips_manual_work(api, mon
         }[url]
 
     monkeypatch.setattr(resources, "fetch", fetch)
-    monkeypatch.setattr(pi, "run", lambda *_: pytest.fail("No second decision required"))
+
+    def review(skill, context):
+        assert skill == "news-images"
+        assert [row["url"] for row in context["articles"]] == [HOST + "/text"]
+        assert context["articles"][0]["summary"] == "摘要"
+        assert context["articles"][0]["source_name"] == "新闻办公室"
+        assert "news-trade.webp" in context["themes"]
+        return pi.Report(
+            {
+                "decisions": [
+                    {
+                        "index": 0,
+                        "image_indexes": [],
+                        "theme": "news-trade.webp",
+                        "reason": "只有文字，采用港口示意图",
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr(pi, "run", review)
     assert [r["id"] for r in repair_news_images.repair()] == [story, announcement]
     assert calls == []
     result = repair_news_images.repair(apply=True)
-    assert [item["result"] for item in result] == ["source", "news-card"]
+    assert [item["result"] for item in result] == ["source", "illustration"]
     assert sorted(calls) == sorted(HOST + k for k in ("/story", "/lead.png", "/text"))
     assert repair_news_images.repair(apply=True) == []
     row = api.get(f"/v1/news/{story}").json()
@@ -132,6 +156,7 @@ def test_repair_binds_original_to_its_own_article_and_skips_manual_work(api, mon
     assert row["cover"] == row["body_image"] and row["cover"] in row["html"]
     assert row["published_on"] == "2026-12-18"
     revised = api.get(path).json()
+    assert revised["cover"] == "/assets/news-trade.webp" and revised["alt"].startswith("平台主题配图")
     assert revised["cover"] != old and revised["cover"] in revised["markdown"]
     assert "人工修订内容" in revised["markdown"] and not revised["visible"]
     assert revised["tags"] == before["tags"]
@@ -219,6 +244,52 @@ def test_unresolved_only_rechecks_its_own_receipt_and_rejects_other_images(api, 
     assert catalog.issues[items[0].url] == ["not_in_article"]
 
 
+def test_pi_can_retain_reassign_or_explicitly_clear_an_automatic_theme(api, monkeypatch):
+    with db() as conn:
+        path, alt, origin = news_card.fallback("news-chips.webp")
+        ids = [seed(conn, f"review-{n}", path, alt=alt) for n in range(3)]
+        conn.execute("UPDATE article SET cover_origin=%s WHERE id=ANY(%s)", (origin, ids))
+    monkeypatch.setattr(resources, "fetch", lambda *args: b"<article>Report</article>")
+
+    def decide(skill, context):
+        assert all(row["previous_theme"] == "news-chips.webp" for row in context["articles"])
+        base = {"image_indexes": [], "reason": "公告没有原图"}
+        return pi.Report(
+            {
+                "decisions": [
+                    {**base, "index": 0},
+                    {**base, "index": 1, "theme": "news-policy.webp"},
+                    {**base, "index": 2, "theme": None},
+                ]
+            }
+        )
+
+    monkeypatch.setattr(pi, "run", decide)
+    output = repair_news_images.repair(include_fallbacks=True, apply=True)
+    assert [o["result"] for o in output] == ["preserved", "illustration", "default"]
+    assert [o["theme"] for o in output] == ["news-chips.webp", "news-policy.webp", None]
+    for ident, expected in zip(ids, [path, "/assets/news-policy.webp", news_card.DEFAULT], strict=True):
+        row = api.get(f"/v1/news/{ident}").json()
+        assert row["cover"] == row["body_image"] == expected and expected in row["markdown"]
+
+
+def test_unavailable_review_keeps_original_record_repairable(api, monkeypatch):
+    with db() as conn:
+        old = media.save_image(conn, photo("old"), "old.webp", "news-card")["url"]
+        story = seed(conn, "review-failure", old)
+    monkeypatch.setattr(resources, "fetch", lambda *args: b"<article>Report</article>")
+
+    def unavailable(*args):
+        raise pi.ResearchError("agent_timeout")
+
+    monkeypatch.setattr(pi, "run", unavailable)
+    receipt = repair_news_images.repair(apply=True)[0]
+    assert receipt["result"] == "preserved" and "image_review_unavailable" in receipt["issues"]
+    assert api.get(f"/admin/news/{story}").json()["cover"] == old
+    assert api.get(f"/v1/news/{story}").json()["cover"] == news_card.DEFAULT
+    assert [r["id"] for r in repair_news_images.repair()] == [story]
+
+
 def test_badge_repair_is_opt_in_and_idempotent(api, monkeypatch):
     with db() as conn:
         old = news.save_photos(conn, [photo("badge")])[0]
@@ -238,7 +309,7 @@ def test_badge_repair_is_opt_in_and_idempotent(api, monkeypatch):
         return pi.Report({"decisions": [{"index": 0, "image_indexes": [], "reason": "通用徽标"}]})
 
     monkeypatch.setattr(pi, "run", run)
-    assert repair_news_images.repair(generic=[story, edited], apply=True)[0]["result"] == "news-card"
+    assert repair_news_images.repair(generic=[story, edited], apply=True)[0]["result"] == "default"
     assert not repair_news_images.repair(generic=[story, edited], apply=True)
     assert api.get(f"/admin/news/{edited}").json()["cover"] == old
 
@@ -255,6 +326,7 @@ def test_concurrent_edit_wins_the_race_with_a_repair(api, monkeypatch):
         return b"<article>Announcement</article>"
 
     monkeypatch.setattr(resources, "fetch", fetch)
+    monkeypatch.setattr(pi, "run", lambda *args: pi.Report({"decisions": []}))
     assert repair_news_images.repair(apply=True)[0]["result"] == "preserved"
     assert api.get(path).json()["cover"] == "/assets/inspection.webp"
     assert not repair_news_images.repair()

@@ -241,20 +241,24 @@ def test_pi_continuation_keeps_previous_articles_and_correct_publication_precisi
 
     def run(skill, context, timeout=None):
         turns.append(skill)
-        if timeout is None:
+        if context["window"]["mode"] != "resume":
             return pi.Report(
-                {"items": [first], "more": True, "continuation": "next page"},
+                {"items": [first], "more": True, "continuation": "next page", "request_followup": True},
                 pages={first["url"]: "original"},
             )
-        assert context["correction"]["submitted"] == [first["url"]]
-        assert context["correction"]["continuation"] == "next page"
+        assert [r["url"] for r in context["known_articles"]] == [first["url"]]
+        assert context["continuation"].strip() == "next page"
         return pi.Report(
-            {"items": [first, second], "more": False},
+            {"items": [second], "more": False},
             pages={first["url"]: "original", second["url"]: "original"},
         )
 
     monkeypatch.setattr(pi, "run", run)
-    run_id = ok(api.post("/admin/news-runs", json={"source_id": "industry"}))["job_id"]
+    run_id = ok(api.post("/admin/news-runs", json={"source_id": "industry", "backfill_days": 2}))[
+        "job_id"
+    ]
+    assert worker.once()
+    assert ok(api.get("/admin/runs/" + run_id))["state"] == "queued"
     assert worker.once()
     task = ok(api.get("/admin/runs/" + run_id))
     assert task["state"] == "done" and task["result"]["outcome"] == "complete"
@@ -415,10 +419,12 @@ def test_explicit_news_cursor_survives_inconsistent_checkpoint(api, monkeypatch)
         )
 
     monkeypatch.setattr(pi, "run", scan)
-    for expected in ["partial", "complete"]:
-        ident = ok(api.post("/admin/news-runs", json={"source_id": "industry"}))["job_id"]
-        assert worker.once()
-        assert ok(api.get("/admin/runs/" + ident))["result"]["outcome"] == expected
+    ident = ok(api.post("/admin/news-runs", json={"source_id": "industry"}))["job_id"]
+    assert worker.once()
+    assert ok(api.get("/admin/runs/" + ident))["result"]["outcome"] == "partial"
+    retry = ok(api.post(f"/admin/runs/{ident}/retry"))["job_id"]
+    assert worker.once()
+    assert ok(api.get("/admin/runs/" + retry))["result"]["outcome"] == "complete"
     assert ok(api.get("/v1/news"))["total"] == 1
 
 

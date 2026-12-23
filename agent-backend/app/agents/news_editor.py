@@ -22,6 +22,7 @@ class Decision(BaseModel):
     category_id: str | None = None
     publish: bool | None = None
     image_indexes: list[int] | None = None
+    theme: str | None = None
     alt: str | None = None
 
     @model_validator(mode="after")
@@ -136,8 +137,9 @@ def review(context, report, raw, catalog):
                     published_on=times["published_on"],
                     publication_note=choice.publication_note or choice.reason,
                 )
-                if "category_id" in choice.model_fields_set:
-                    patch["category_id"] = choice.category_id
+                for field in ("category_id", "theme"):
+                    if field in choice.model_fields_set:
+                        patch[field] = getattr(choice, field)
                 try:
                     accepted.append(type(item).model_validate({**item.model_dump(), **patch}))
                     continue

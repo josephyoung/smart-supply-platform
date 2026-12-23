@@ -33,7 +33,8 @@ def claim_batch(*, combine=True):
             """WITH first AS (
                 SELECT * FROM run WHERE kind IN ('market','news','fx') AND
                   (state='queued' OR (state='running' AND deadline<now()))
-                ORDER BY (state='running') DESC,(kind='fx' AND NOT preview) DESC,created,id
+                ORDER BY (state='running') DESC,(kind='fx' AND NOT preview) DESC,
+                    (news_backfill_days IS NOT NULL OR news_retry_of IS NOT NULL),created,id
                 FOR UPDATE SKIP LOCKED LIMIT 1
             ), targets AS (
                 SELECT r.id FROM run r, first f WHERE r.id=f.id OR (

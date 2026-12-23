@@ -135,8 +135,8 @@ def test_news_during_edit_and_classification_change(api, monkeypatch):
     monkeypatch.setattr(resources, "fetch", failed)
     assert run()["result"]["added"] == 1
     row = ok(api.get("/v1/news/1"))
-    assert row["category_id"] is None and row["cover"].startswith("/media/")
-    assert row["alt"] == "资讯标题卡" and row["cover"] == row["body_image"]
+    assert row["category_id"] is None and row["cover"] == "/assets/news-default.webp"
+    assert row["alt"] == "平台默认插图" and row["cover"] == row["body_image"]
     assert run()["result"]["duplicates"] == 1
     latest = ok(api.get("/admin/news/1"))
     assert latest["title"] == "人工标题" and latest["tags"] == ["人工"] and not latest["visible"]

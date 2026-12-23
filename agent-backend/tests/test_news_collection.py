@@ -5,8 +5,8 @@ import pytest
 
 from app.agents import bulletin as news_agent
 from app.agents import pi, resources
-from app.jobs import news_collection, worker
-from app.storage.db import today
+from app.jobs import news_collection, scheduling, worker
+from app.storage.db import as_json, db, today
 
 
 def article(n, **changes):
@@ -40,7 +40,7 @@ def no_image_download(monkeypatch):
     monkeypatch.setenv("PI_CORRECTIONS", "1")
 
 
-def test_news_timer_change_does_not_repeat_a_full_backfill(api, monkeypatch):
+def test_live_queries_use_today_even_on_first_run_or_scope_change(api, monkeypatch):
     monkeypatch.setattr(
         pi,
         "run",
@@ -48,12 +48,142 @@ def test_news_timer_change_does_not_repeat_a_full_backfill(api, monkeypatch):
             {"items": [], "more": False}, pages={"https://example.org": "no changes"}
         ),
     )
-    assert execute(api)["result"]["window"]["mode"] == "backfill"
+    first = execute(api)["result"]["window"]
+    assert first["mode"] == "incremental" and first["from"] == str(today())
+    assert first["since"] == f"{today()}T00:00:00+08:00"
     path = "/admin/news-sources/industry"
     ok(api.patch(path, json={"expected_version": 1, "interval_minutes": 75}))
-    assert execute(api)["result"]["window"]["mode"] == "incremental"
+    assert execute(api)["result"]["window"]["since"] == first["until"]
     ok(api.patch(path, json={"expected_version": 2, "instruction": "新增业务范围"}))
-    assert execute(api)["result"]["window"]["mode"] == "backfill"
+    assert execute(api)["result"]["window"]["since"] == first["since"]
+
+
+def test_live_does_not_replay_legacy_or_partial_and_retry_stays_pinned(api, monkeypatch):
+    contexts = []
+    cursor = "仍需核对项目公告第 2 页"
+    note = "首篇已核对，第二页暂时没有响应"
+    day = today()
+    old = {
+        "window": {
+            "mode": "resume",
+            "from": str(day - timedelta(days=29)),
+            "until": f"{day}T00:00:01+08:00",
+        },
+        "more": True,
+        "continuation": "上月目录",
+        "unresolved": [{"url": "https://example.org/old"}],
+        "outcome": "partial",
+        "reason": "历史任务说明",
+    }
+    with db() as conn:
+        conn.execute(
+            """INSERT INTO run(kind,target,version,state,started,result)
+            VALUES ('news','industry',1,'done',now(),%s)""",
+            (as_json(old),),
+        )
+    legacy = ok(api.get("/admin/runs"))["items"][0]["result"]
+    assert legacy["agent_reason"] == "历史任务说明" and legacy["reason"] == "incomplete_scan"
+    assert legacy["pending_count"] == 1 and legacy["has_continuation"]
+
+    def model(skill, context):
+        assert skill == "industry-news"
+        contexts.append(context)
+        if len(contexts) == 1:
+            row = article("first", published_on=str(day))
+            return pi.Report(
+                {"items": [row], "more": True, "continuation": cursor, "reason": note},
+                pages={row["url"]: "original"},
+            )
+        return pi.Report({"items": [], "more": False}, pages={"https://publisher.example/": "index"})
+
+    monkeypatch.setattr(pi, "run", model)
+    first = execute(api)
+    data = first["result"]
+    assert len(contexts) == 1 and first["state"] == "done"
+    assert data["window"]["since"] == f"{day}T00:00:00+08:00"
+    assert not contexts[0]["continuation"] and not contexts[0]["unresolved"]
+    assert data["outcome"] == "partial" and data["reason"] == "incomplete_scan"
+    assert data["agent_reason"] == note and data["pending_count"] == 0 and data["has_continuation"]
+    assert ok(api.get("/admin/runs"))["items"][0]["result"] == data
+    assert execute(api, preview=True)["result"]["window"]["since"] == data["window"]["until"]
+    assert execute(api, backfill_days=30)["result"]["window"]["mode"] == "backfill"
+    second = execute(api)["result"]
+    assert second["window"]["since"] == data["window"]["until"]
+    assert not contexts[-1]["continuation"] and not contexts[-1]["unresolved"]
+    assert second["added"] == 0 and second["outcome"] == "complete"
+    retry_url = "/admin/runs/" + first["id"] + "/retry"
+    retry = ok(api.post(retry_url))["job_id"]
+    assert worker.once()
+    resumed = ok(api.get("/admin/runs/" + retry))
+    assert resumed["result"]["retry_of"] == first["id"]
+    assert contexts[-1]["continuation"].strip() == cursor
+    assert resumed["result"]["window"] == {**data["window"], "mode": "resume"}
+    assert execute(api)["result"]["window"]["since"] == second["window"]["until"]
+    ok(
+        api.patch(
+            "/admin/news-sources/industry", json={"expected_version": 1, "instruction": "新的主题"}
+        )
+    )
+    assert api.post(retry_url).status_code == 409
+
+
+def test_scheduled_news_keeps_its_own_queue_slot_and_priority(api, monkeypatch):
+    def submit(**kwargs):
+        return ok(api.post("/admin/news-runs", json={"source_id": "industry", **kwargs}))["job_id"]
+
+    history = submit(backfill_days=30)
+    assert submit(backfill_days=30) == history
+    with db() as conn:
+        conn.execute("UPDATE news_source SET due=now(),backfill_days=30 WHERE id='industry'")
+        live = str(scheduling.schedule(conn, "news", "industry", due_only=True)["job_id"])
+    assert live != history and submit() == live
+    assert submit(backfill_days=7) not in (history, live)
+    monkeypatch.setattr(
+        pi,
+        "run",
+        lambda *args: pi.Report(
+            {"items": [], "more": False}, pages={"https://publisher.example/": "index"}
+        ),
+    )
+    assert worker.once()
+    result = ok(api.get("/admin/runs/" + live))["result"]
+    assert result["window"]["mode"] == "incremental" and result["window"]["from"] == str(today())
+    assert ok(api.get("/admin/runs/" + history))["state"] == "queued"
+
+
+def test_cross_midnight_preserves_exact_interval_and_day_precision(api):
+    end = datetime.fromisoformat("2026-12-23T00:30:00+08:00")
+    job = {"version": 1, "prompt_version": 1}
+    rule = {"id": "industry", "scan_version": 1, "prompt_scan_version": 1, "interval_minutes": 120}
+    previous = {
+        "window": {
+            "mode": "incremental",
+            "since": "2026-12-22T20:30:00+08:00",
+            "until": "2026-12-22T22:30:00+08:00",
+        }
+    }
+    with db() as conn:
+        conn.execute(
+            """INSERT INTO run(kind,target,version,state,started,result)
+            VALUES ('news','industry',1,'done',now(),%s)""",
+            (as_json(previous),),
+        )
+        span = news_collection.window(conn, {**job, "started": end}, rule)["window"]
+        assert span["since"] == previous["window"]["until"]
+        assert news_collection.latest_since(
+            conn, job, rule, end + timedelta(days=2)
+        ) == datetime.fromisoformat("2026-12-25T00:00:00+08:00")
+    items = [
+        article(1, published_at="2026-12-22T14:29:59Z"),
+        article(2, published_at="2026-12-22T14:30:00Z"),
+        article(3, published_on="2026-12-23"),
+        article(4, published_at="2026-12-23T00:30:01+08:00"),
+        article(5, published_on="2026-12-21"),
+    ]
+    report = news_agent.SourcedBulletin(items=items)
+    news_collection.apply_window(report, span)
+    assert [row.title for row in report.items] == ["Story 2", "Story 3"]
+    assert len(report.excluded) == 3
 
 
 def test_same_original_can_gain_precision_while_owner_edits_and_visibility_survive(api, monkeypatch):
@@ -115,9 +245,9 @@ def test_collection_windows_and_date_precision(api, monkeypatch):
         )
     )
     source = src["id"]
-    assert execute(api, source, preview=True)["result"]["accepted"] == 4
+    assert execute(api, source, preview=True, backfill_days=17)["result"]["accepted"] == 4
     assert ok(api.get("/admin/news"))["total"] == 0
-    first = execute(api, source)["result"]
+    first = execute(api, source, backfill_days=17)["result"]
     w = first["window"]
     assert w["mode"] == "backfill" and first["added"] == 4
     end = datetime.fromisoformat(w["until"]).date()
@@ -144,14 +274,14 @@ def test_collection_windows_and_date_precision(api, monkeypatch):
     normal = execute(api, source)["result"]
     assert (
         normal["window"]["mode"] == "incremental"
-        and normal["duplicates"] == 3
-        and normal["excluded_count"] == 1
+        and normal["duplicates"] == 2
+        and normal["excluded_count"] == 2
     )
-    assert date.fromisoformat(normal["window"]["from"]) == end - timedelta(days=1)
-    assert len(seen[-1]["known_articles"]) == 4
+    assert date.fromisoformat(normal["window"]["from"]) == end
+    assert {r["title"] for r in seen[-1]["known_articles"]} == {"Story 3", "Story 4"}
     assert ok(api.get(path)) == corrected
     ok(api.patch("/admin/news-sources/" + source, json={"expected_version": 1, "backfill_days": 7}))
-    assert execute(api, source)["result"]["window"]["mode"] == "backfill"
+    assert execute(api, source)["result"]["window"]["since"] == normal["window"]["until"]
 
 
 def test_repair_in_session_and_resume_partial(api, monkeypatch):
@@ -197,10 +327,46 @@ def test_unavailable_and_failed_repair_do_not_discard_valid_items(api, monkeypat
     monkeypatch.setattr(pi, "run", model)
     first = execute(api)
     assert first["result"]["repair_error"] == "agent_timeout" and first["result"]["added"] == 1
-    failed = execute(api)
+    assert first["result"]["reason"] == "agent_timeout"
+    ident = ok(api.post("/admin/runs/" + first["id"] + "/retry"))["job_id"]
+    assert worker.once()
+    failed = ok(api.get("/admin/runs/" + ident))
     assert failed["state"] == "failed" and failed["result"]["reason"] == "research_unavailable"
     assert failed["result"]["unresolved"] == first["result"]["unresolved"]
     assert ok(api.get("/v1/news"))["total"] == 1
+
+
+def test_feed_passes_only_current_or_ambiguous_dates_to_pi(api, monkeypatch):
+    from email.utils import format_datetime
+
+    day = today()
+    old = datetime.combine(day - timedelta(days=2), datetime.min.time(), news_collection.BJ)
+    dates = [format_datetime(old), old.isoformat(), str(old.date()), str(day), "unparsed", None]
+    entries = {
+        article(i)["url"]: {"text": "original", "id": str(i), "images": [], "published": value}
+        for i, value in enumerate(dates)
+    }
+    calls = []
+
+    def model(skill, context):
+        calls.append(list(context["feed"]))
+        return pi.Report({"items": [], "more": False})
+
+    monkeypatch.setattr(pi, "run", model)
+    monkeypatch.setattr(resources, "feed", lambda *args: entries)
+    src = ok(
+        api.post(
+            "/admin/news-sources",
+            json={"kind": "rss", "name": "Feed", "url": "https://publisher.example/feed"},
+        )
+    )["id"]
+    live = execute(api, src)["result"]
+    assert live["feed_outside_window"] == 3 and live["duplicates"] == 0
+    assert calls == [list(entries)[3:]]
+    assert execute(api, src, backfill_days=3)["result"]["feed_outside_window"] == 0
+    assert calls[-1] == list(entries)
+    entries = dict(list(entries.items())[:3])
+    assert execute(api, src)["result"]["outcome"] == "complete" and len(calls) == 2
 
 
 def test_rss_continues_past_30_and_skips_existing(api, monkeypatch):
@@ -270,7 +436,7 @@ def test_editor_checks_source_time_and_can_exclude_or_defer(api, monkeypatch):
         )
 
     monkeypatch.setattr(pi, "run", model)
-    r = execute(api)["result"]
+    r = execute(api, backfill_days=2)["result"]
     assert (r["added"], r["omitted_count"], r["excluded_count"]) == (2, 1, 1)
     assert r["excluded"][0]["reason"] == "与本来源无关" and r["unresolved"][0]["reason"] == "另找原文"
     assert r["outcome"] == "partial" and r["continuation"].strip() == "下一页"
@@ -376,6 +542,34 @@ def test_partial_tool_delivery_keeps_all_submitted_articles():
     assert partial.interrupted and len(partial.records("items", "url")) == 3
 
 
+def test_cursor_survives_progress_only_submission_but_can_be_cleared():
+    first = {"items": [], "more": True, "continuation": "official page 2"}
+    for change, expected in (
+        ({"more": True}, "official page 2"),
+        ({"more": False}, ""),
+        ({"more": True, "continuation": ""}, ""),
+    ):
+        last = {"items": [], **change}
+        report = pi.Report(last, submissions=[first, last])
+        assert news_agent.bind(report, {}).continuation == expected
+
+
+def test_only_explicit_pi_confirmation_can_resolve_a_second_url():
+    good = article(1)
+    alias = article(2, url="https://www.publisher.example/1")
+    raw = pi.Report({}, pages={good["url"]: "original"})
+    initial = news_agent.bind_news({"items": [good, alias]}, raw, {})
+    assert len(initial.unresolved) == 1 and initial.unresolved[0]["url"] == alias["url"]
+
+    def correct(progress):
+        assert progress["issues"][0]["index"] == 1
+        return news_agent.bind_news({"items": [{**good, "repair_index": 1}]}, raw, {}), raw
+
+    news_agent.repair_news(initial, raw, correct)
+    assert not initial.unresolved and not initial.omitted and initial.recovered == 1
+    assert [item.url for item in initial.items] == [good["url"]]
+
+
 def test_pi_final_news_reaches_both_apis_with_original_precision(api, monkeypatch):
     day = today() - timedelta(days=3)
     local_day = day + timedelta(days=1)
@@ -392,7 +586,7 @@ def test_pi_final_news_reaches_both_apis_with_original_precision(api, monkeypatc
         return pi.Report({"items": rows}, pages={r["url"]: "original" for r in rows})
 
     monkeypatch.setattr(pi, "run", model)
-    run = execute(api)
+    run = execute(api, backfill_days=4)
     assert run["state"] == "done" and calls == ["industry-news"]
     expected = [f"{local_day} 02:30", str(day), None]
     assert [r["publication_display"] for r in run["result"]["items"]] == expected
@@ -406,6 +600,47 @@ def test_pi_final_news_reaches_both_apis_with_original_precision(api, monkeypatc
             assert detail["body_image"] in detail["markdown"]
     assert entries[1]["published_at"] is None
     assert entries[2]["published_at"] is entries[2]["published_on"] is None
+
+
+def test_pi_chooses_topic_illustrations_for_text_only_articles_without_a_second_call(api, monkeypatch):
+    choices = ["news-customs.webp", "news-trade.webp", "news-chips.webp", None]
+    entries = [
+        article(n, theme=theme, image_note="本篇为纯文字稿", published_on=str(today()))
+        for n, theme in enumerate(choices)
+    ]
+    calls = []
+
+    def model(skill, context):
+        calls.append(skill)
+        assert set(choices[:-1]) <= context["themes"].keys()
+        return pi.Report(
+            {"items": entries, "more": False}, pages={e["url"]: "original" for e in entries}
+        )
+
+    monkeypatch.setattr(pi, "run", model)
+    result = execute(api)["result"]
+    assert calls == ["industry-news"]
+    assert [i["image_origin"] for i in result["items"]] == ["illustration"] * 3 + ["default"]
+    cards = {r["id"]: r for r in ok(api.get("/v1/news"))["items"]}
+    for ident, theme in zip(result["article_ids"], choices, strict=True):
+        card = cards[ident]
+        detail = ok(api.get(f"/v1/news/{ident}"))
+        expected = "/assets/" + (theme or "news-default.webp")
+        assert (
+            card["cover"] == card["body_image"] == detail["cover"] == detail["body_image"] == expected
+        )
+        assert expected in detail["markdown"] and expected in detail["html"]
+        assert card["image_fallbacks"][-1] == "/assets/news-default.webp"
+        assert (
+            card["alt"].startswith("平台") and api.get(expected).headers["content-type"] == "image/webp"
+        )
+    with db() as conn:
+        assert not conn.execute("SELECT 1 FROM media WHERE origin='news-card'").fetchone()
+    path = "/admin/news/" + str(result["article_ids"][0])
+    ok(api.patch(path, json={"cover": "/assets/inspection.webp", "expected_version": 1}))
+    entries[0]["theme"] = "news-chips.webp"
+    assert execute(api)["result"]["duplicates"] == 4
+    assert ok(api.get(path))["cover"] == "/assets/inspection.webp"
 
 
 def test_pi_only_requests_an_editor_for_its_draft(api, monkeypatch):

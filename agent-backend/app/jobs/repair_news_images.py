@@ -1,14 +1,13 @@
 """Repair automatic news artwork in place. Dry run by default, without a model or web call."""
 
 import argparse
-import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import batched
 
 from app.agents import news_images, pi, resources, usage
-from app.domain import media, news, news_card
+from app.domain import media, news
 from app.jobs.news_collection import illustrations
 from app.storage.db import db, get, lock, many, one
 
@@ -18,22 +17,26 @@ class StoryImage:
     url: str
     title: str
     image_urls: list[str]
+    source_name: str = ""
+    summary: str = ""
     alt: str = "原文配图"
     delivery: str = "final"
     image_note: str | None = None
+    theme: str | None = None
 
 
-def targets(conn, generic):
-    default = (media.ASSETS / news_card.DEFAULT.removeprefix("/assets/")).read_bytes()
+def targets(conn, generic, include_fallbacks=False):
     rows = many(
         conn,
         """SELECT a.* FROM article a
         WHERE a.source_id<>'manual' AND a.url IS NOT NULL AND (
-            (a.id=ANY(%s::bigint[]) AND a.version=1) OR a.cover LIKE '/assets/%%' OR
+            (a.id=ANY(%s::bigint[]) AND a.version=1) OR
+            (%s AND a.cover_origin IN ('default','illustration')) OR
+            (a.cover_origin IS NULL AND (a.cover LIKE '/assets/%%' OR
             EXISTS(SELECT 1 FROM media m WHERE m.origin='news-card'
-                AND a.cover='/media/'||m.id::text AND sha256(m.data)=%s))
+                AND a.cover='/media/'||m.id::text))))
         ORDER BY a.id""",
-        (list(generic), hashlib.sha256(default).digest()),
+        (list(generic), include_fallbacks),
     )
     return [
         row
@@ -76,7 +79,14 @@ def _repair(rows, generic):
     previous = {entry["url"]: entry["urls"] or [] for entry in choices}
     items = [
         StoryImage(
-            row["url"], row["title"], [] if row["id"] in generic else previous.get(row["url"], [])
+            row["url"],
+            row["title"],
+            [] if row["id"] in generic else previous.get(row["url"], []),
+            source_name=row["source_name"],
+            summary=news.parts(row["markdown"])[0],
+            theme=row["cover"].removeprefix("/assets/")
+            if row.get("cover_origin") == "illustration"
+            else None,
         )
         for row in rows
     ]
@@ -99,11 +109,13 @@ def _repair(rows, generic):
             changed = bool(
                 current
                 and current["version"] == row["version"]
+                and (photos or item.url in catalog.reviewed)
                 and news.replace_image(
                     conn,
                     current,
                     photos,
-                    render_card=True,
+                    use_fallback=True,
+                    theme=item.theme,
                     review_source=row["id"] in generic,
                     alt=item.alt,
                 )
@@ -111,8 +123,13 @@ def _repair(rows, generic):
             results.append(
                 {
                     "id": row["id"],
-                    "result": ("source" if photos else "news-card") if changed else "preserved",
+                    "result": get(conn, "SELECT cover_origin FROM article WHERE id=%s", (row["id"],))[
+                        "cover_origin"
+                    ]
+                    if changed
+                    else "preserved",
                     "candidates": len(catalog.images[item.url]),
+                    "theme": item.theme,
                     "reason": item.image_note,
                     "issues": catalog.issues.get(item.url, []),
                 }
@@ -120,13 +137,11 @@ def _repair(rows, generic):
     return results
 
 
-def repair(*, apply=False, generic=()):
+def repair(*, apply=False, generic=(), include_fallbacks=False):
     with db() as conn:
-        rows = targets(conn, generic)
+        rows = targets(conn, generic, include_fallbacks)
     if not apply:
         return [{"id": row["id"], "result": "pending"} for row in rows]
-    if not news_card.font_path():
-        raise RuntimeError("news_font_unavailable")
     results = []
     for group in batched(rows, 12):
         with usage.measure():
@@ -158,6 +173,11 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--previews", action="store_true", help="Only create local display sizes")
     mode.add_argument(
+        "--include-fallbacks",
+        action="store_true",
+        help="Also recheck current automatic illustrations for original photos",
+    )
+    mode.add_argument(
         "--generic",
         type=int,
         action="append",
@@ -166,6 +186,8 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     result = (
-        previews(apply=args.apply) if args.previews else repair(apply=args.apply, generic=args.generic)
+        previews(apply=args.apply)
+        if args.previews
+        else repair(apply=args.apply, generic=args.generic, include_fallbacks=args.include_fallbacks)
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))

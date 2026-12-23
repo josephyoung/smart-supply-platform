@@ -96,14 +96,33 @@ def publication_display(instant, day):
 
 def present(conn, row, detail=True, admin=False):
     text = row["markdown"]
+    alt = row["alt"]
+    old_card = (
+        not admin
+        and not row.get("cover_origin")
+        and alt == news_card.LABEL
+        and automatic_image(conn, row)
+    )
+    alternatives = [path for value in row["image_alternatives"] if (path := media.resolve(conn, value))]
+    if old_card:
+        # Stop exposing old title images even before a one-off repair runs.
+        # Never rewrite the editor's original Markdown on a read.
+        alternatives = [p for p in alternatives if p not in (row["cover"], news_card.DEFAULT)]
+        fallback = alternatives[0] if alternatives else news_card.DEFAULT
+        alt = "资讯配图" if alternatives else news_card.DEFAULT_ALT
+        text = text.replace(image_markup(news_card.LABEL, row["cover"]), image_markup(alt, fallback))
     summary, body = parts(text)
     parsed = media.render(conn, body)
     body_image = next(iter(parsed["images"]), None)
-    alternatives = [path for value in row["image_alternatives"] if (path := media.resolve(conn, value))]
-    cover = (
-        media.resolve(conn, row["cover"]) or body_image or next(iter(alternatives), news_card.DEFAULT)
-    )
-    preview = row.get("preview") or cover
+    cover = None if old_card else media.resolve(conn, row["cover"])
+    preview = row.get("preview") if cover else None
+    if not cover:
+        cover = next(
+            (p for p in [*parsed["images"], *alternatives] if p != news_card.DEFAULT), news_card.DEFAULT
+        )
+        if old_card or not alt:
+            alt = news_card.DEFAULT_ALT if cover == news_card.DEFAULT else "资讯配图"
+    preview = preview or cover
     display = preview if not detail and not admin else cover
     item = {
         k: row[k]
@@ -117,10 +136,10 @@ def present(conn, row, detail=True, admin=False):
             "published_at",
             "published_on",
             "collected_at",
-            "alt",
         )
     }
     item.update(
+        alt=alt,
         publication_display=publication_display(row["published_at"], row["published_on"]),
         summary=summary,
         cover=display,
@@ -162,6 +181,8 @@ def automatic_image(conn, row):
     """Check image ownership separately from edits to text or publication state."""
     if not row or row["source_id"] == "manual" or not row["cover"]:
         return False
+    if row.get("cover_origin"):
+        return row["cover_origin"] in ("illustration", "default")
     if row["alt"] == news_card.LABEL:
         if row["cover"] == news_card.DEFAULT:
             return True
@@ -215,7 +236,7 @@ def untouched_source(conn, row):
     )
 
 
-def replace_image(conn, row, files, *, render_card=False, review_source=False, alt=None):
+def replace_image(conn, row, files, *, use_fallback=False, theme=None, review_source=False, alt=None):
     """Replace only a verified machine-generated slot. Leave all other text untouched."""
     if not automatic_image(conn, row) and not (review_source and untouched_source(conn, row)):
         return False
@@ -228,11 +249,13 @@ def replace_image(conn, row, files, *, render_card=False, review_source=False, a
     if photos:
         cover = photos[0]
         alt = alt or "原文配图"
-    elif render_card:
-        cover = news_card.save(conn, row["title"], row["source_name"])
-        if cover == news_card.DEFAULT:
+        origin = "source"
+    elif use_fallback:
+        cover, alt, origin = news_card.fallback(theme)
+        # A missing file must not displace existing artwork. An explicit null
+        # from the editor, however, clears an unsuitable illustration.
+        if theme and origin == "default" and row.get("cover_origin") == "illustration":
             return False
-        alt = news_card.LABEL
     else:
         return False
     body_image = photos[1] if len(photos) > 1 else cover
@@ -241,9 +264,9 @@ def replace_image(conn, row, files, *, render_card=False, review_source=False, a
         return False
     paths = validate(conn, markdown, cover)
     changed = conn.execute(
-        """UPDATE article SET cover=%s,alt=%s,markdown=%s,image_alternatives=%s,
+        """UPDATE article SET cover=%s,alt=%s,markdown=%s,image_alternatives=%s,cover_origin=%s,
         updated=now(),version=version+1 WHERE id=%s AND version=%s""",
-        (cover, alt, markdown, photos[2:], row["id"], row["version"]),
+        (cover, alt, markdown, photos[2:], origin, row["id"], row["version"]),
     )
     if not changed.rowcount:
         raise HTTPException(409, "stale_version")
@@ -251,7 +274,7 @@ def replace_image(conn, row, files, *, render_card=False, review_source=False, a
     return True
 
 
-def insert(conn, article, *, agent=False, alternatives=(), sources=None):
+def insert(conn, article, *, agent=False, alternatives=(), sources=None, cover_origin=None):
     lock(conn, "news")
     url = str(article.url).split("#", 1)[0] if article.url else None
     external = article.external_id or url
@@ -267,8 +290,8 @@ def insert(conn, article, *, agent=False, alternatives=(), sources=None):
         row = get(
             conn,
             """INSERT INTO article(source_id,external_id,url,source_name,title,published_at,published_on,publication_note,
-            markdown,category_id,tags,cover,alt,visible,image_alternatives)
-            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+            markdown,category_id,tags,cover,alt,visible,image_alternatives,cover_origin)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
             (
                 article.source_id,
                 external,
@@ -285,6 +308,7 @@ def insert(conn, article, *, agent=False, alternatives=(), sources=None):
                 article.alt,
                 article.visible,
                 list(alternatives),
+                cover_origin if agent else "manual",
             ),
         )
         media.record_links(
