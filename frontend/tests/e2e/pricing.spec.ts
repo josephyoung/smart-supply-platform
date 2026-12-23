@@ -266,5 +266,6 @@ test('修改汇率重算，手动覆盖，查价预览与正式任务，切回�
   await client.reload()
   await expect(client.getByText('$22,100.00')).toBeVisible()
   await page.getByRole('tab', { name: '采集任务' }).click()
-  await expect(page.getByText('成功', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('已完成', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('USD 22,100.00')).toHaveCount(2)
 })

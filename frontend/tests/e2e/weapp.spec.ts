@@ -14,7 +14,7 @@ async function sample(request: APIRequestContext) {
       url: null,
       title: '跨端阅读',
       cover: '/assets/vera.webp',
-      published_at: '2026-12-16T20:30:00Z',
+      published_on: '2026-12-16',
       tags: ['技术'],
       markdown: '## 速览\n\n![仓库](/assets/warehouse.webp)\n\n**芯片** & 供应链',
       visible: true,
@@ -76,7 +76,8 @@ test('小程序产物逻辑层连接同一测试库，六页导航、查询、�
     await expect.poll(() => mini.navigation.at(-1)).toBe('/pages/article/index?id=' + item.id)
     mini.open(mini.navigation.at(-1)!)
     await appears('芯片 & 供应链')
-    await appears('2026-12-17 04:30')
+    await appears('发布时间 2026-12-16')
+    expect(mini.text()).not.toContain('00:00')
     await appears('供应链周刊')
     const picture = mini.nodes('picture')[0]
     expect(picture.p4).toBe(origin + '/assets/warehouse.webp')

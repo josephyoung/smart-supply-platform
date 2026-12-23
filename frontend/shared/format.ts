@@ -18,11 +18,11 @@ export function inventory(count: number | null, unit?: string) {
 }
 export function minimum({
   global_reference_min_usd: usd,
-  reference_count: count,
+
   starting_at,
 }: Pick<Models['Card'], 'global_reference_min_usd' | 'reference_count' | 'starting_at'>) {
-  if (count === 0 || usd == null) return '暂无'
-  return money(usd, '$') + (count > 1 && starting_at ? ' 起' : '')
+  if (usd == null) return '暂无'
+  return money(usd, '$') + (starting_at ? ' 起' : '')
 }
 
 // 接口时间戳带时区。用 UTC 字段展示东八区，不依赖小程序的 Intl 实现。
@@ -34,14 +34,63 @@ export function beijing(time?: string | null) {
 }
 export const today = () => beijing(new Date().toISOString()).slice(0, 10)
 
-export const regions = {
-  CN_MAINLAND: '中国大陆',
-  NORTH_AMERICA: '北美',
-  EUROPE: '欧洲',
-  APAC_EX_CN: '亚太（不含中国大陆）',
-} as const
-export type Region = keyof typeof regions
-export const regionCodes = Object.keys(regions) as Region[]
+export function priceRange(
+  low: string | null | undefined,
+  high: string | null | undefined,
+  symbol = '',
+) {
+  if (low == null) return '暂无'
+  const first = money(low, symbol)
+  return high != null && high !== low ? first + ' – ' + money(high, symbol) : first
+}
+
+export function quoteNeedsRefresh(row: Models['Reference']) {
+  return row.mode === 'auto' && (row.needs_refresh === true || row.status === 'expired')
+}
+export function publicationText(row: {
+  publication_display?: string | null
+  published_on?: string | null
+  published_at?: string | null
+}) {
+  const text =
+    row.publication_display || row.published_on || (row.published_at ? beijing(row.published_at) : '')
+  if (!text) return '来源未注明发布时间'
+  return row.published_at && !row.published_on ? text + '（北京时间）' : text
+}
+
+export function visibleQuote<T extends Models['Reference']>(row: T): T {
+  if (
+    row.mode === 'auto' &&
+    row.status === 'expired' &&
+    row.reference_usd == null &&
+    row.reference_cny == null &&
+    row.original_amount == null &&
+    row.last_verified
+  )
+    return { ...row, ...row.last_verified }
+  return row
+}
+export function refreshText(row: Models['Reference']) {
+  switch (row.refresh_status) {
+    case 'queued':
+      return '刷新排队中'
+    case 'running':
+      return '刷新中'
+    case 'missing':
+      return '本次未查到新价'
+    case 'failed':
+      return row.original_amount != null || row.reference_usd != null
+        ? '刷新失败，沿用上次报价'
+        : '刷新失败'
+    default:
+      return ''
+  }
+}
+export function conditions(row: Models['Reference']) {
+  return [row.source_role, row.availability, row.condition, row.tax_shipping]
+    .filter(Boolean)
+    .join(' · ')
+}
 export const events = ['国内展会', '海外展会', '线上活动'] as const
 export type EventType = (typeof events)[number]
 export const sections = {

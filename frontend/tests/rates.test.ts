@@ -57,3 +57,27 @@ test('参考价型号完整翻页，按系列分组，只包含启用项', async
     false,
   )
 })
+
+test('按动态区域 ID 处理重排后的版本及名称、排序差量', () => {
+  const row = {
+    region: 'TEST5',
+    label: '第五区',
+    sort: 2,
+    version: 8,
+    enabled: true,
+    instruction: '公开报价',
+    interval_minutes: 10,
+    valid_hours: 1,
+  }
+  assert.deepEqual(
+    ruleChanges(
+      [row],
+      [
+        { ...row, region: 'other' },
+        { ...row, version: 9 },
+      ],
+      { TEST5: { ...row, sort: 0, label: ' 新市场 ' } },
+    ),
+    { TEST5: { expected_version: 9, sort: 0, label: '新市场' } },
+  )
+})

@@ -111,6 +111,7 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
     const product = {
       ...quote,
       name: v.name.trim(),
+      brand: v.brand?.trim() ?? '',
       series: v.series.trim(),
       intro: v.intro?.trim() ?? '',
       specs,
@@ -206,6 +207,9 @@ function Editor({ mode, sku, initial, day, close, saved, refresh }: Props & { in
               rules={[required, { pattern: /^[^,]+$/, message: '型号不能含英文逗号' }]}
             >
               <Input maxLength={300} autoFocus />
+            </Form.Item>
+            <Form.Item name="brand" label="品牌">
+              <Input />
             </Form.Item>
             <Form.Item name="series" label="系列" rules={[required]}>
               <Input maxLength={300} />

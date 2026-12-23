@@ -79,3 +79,34 @@ test('401 后禁止继续发管理请求，503 暂停写入，主动检查恢复
     fetcher.mock.restore()
   }
 })
+
+test('区域归档传版本查询，设置支持清空预算，健康与用量只读', async () => {
+  const requests: unknown[] = []
+  const fetcher = mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    requests.push([options.method, url, options.body ? JSON.parse(String(options.body)) : null])
+    return Response.json({})
+  })
+  try {
+    const body = { region: 'TEST5', label: '第五区' }
+    const update = { expected_version: 2, scheduler_enabled: false, token_budget: null }
+    await consoleApi('post', '/admin/market-rules', { body })
+    await consoleApi('delete', '/admin/market-rules/{region}', {
+      params: { region: 'TEST5' },
+      query: { expected_version: 1 },
+    })
+    await consoleApi('get', '/admin/collection-settings', {})
+    await consoleApi('patch', '/admin/collection-settings', { body: update })
+    await consoleApi('get', '/admin/collection-health', {})
+    await consoleApi('get', '/admin/agent-usage', { query: { day: '2026-12-22' } })
+    assert.deepEqual(requests, [
+      ['POST', '/admin/market-rules', body],
+      ['DELETE', '/admin/market-rules/TEST5?expected_version=1', null],
+      ['GET', '/admin/collection-settings', null],
+      ['PATCH', '/admin/collection-settings', update],
+      ['GET', '/admin/collection-health', null],
+      ['GET', '/admin/agent-usage?day=2026-12-22', null],
+    ])
+  } finally {
+    fetcher.mock.restore()
+  }
+})

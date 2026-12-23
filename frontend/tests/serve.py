@@ -24,9 +24,25 @@ def controlled_investigation(job, context, rule):
     from app.agents.pi import Report, ResearchError
 
     time.sleep(0.35)
+    if job["kind"] == "fx":
+        return (
+            {
+                "status": "quoted",
+                "rate": "7.1234",
+                "cross_rates": {},
+                "url": "https://example.org/fx",
+                "source_day": "2026-12-16",
+                "published_at": "2026-12-16T00:00:00Z",
+            },
+            Report({}),
+            [],
+            {},
+        )
     if "验收超时" in rule["instruction"]:
         raise ResearchError("agent_timeout")
     if job["kind"] == "market":
+        if "验收无价" in rule["instruction"]:
+            return {"status": "missing", "reason": "no_price"}, Report({}), [], {}
         return (
             {
                 "status": "quoted",
@@ -34,7 +50,8 @@ def controlled_investigation(job, context, rule):
                     "merchant": "测试商户",
                     "url": "https://example.org/quote",
                     "source_quoted_at": "2026-12-15",
-                    "amount": "22100.00",
+                    "amount": "12100.00" if job["target"] == "TEST5" else "22100.00",
+                    "amount_max": "23100.00" if job["target"] == "TEST5" else None,
                     "currency": "USD",
                 },
             },
@@ -57,8 +74,12 @@ def controlled_investigation(job, context, rule):
         "alt": "机房",
         "publish": True,
     }
+    if "仅日期" in rule["instruction"]:
+        story["published_at"] = None
+        story["published_on"] = "2026-12-16"
     files = [
-        (BACK / "assets" / f).read_bytes() for f in ("vera.webp", "body-vera.webp")
+        (BACK / "assets" / f).read_bytes()
+        for f in ("vera.webp", "body-vera.webp", "rack.webp")
     ]
     return {"items": [story]}, Report({}), [files], {}
 
@@ -116,7 +137,13 @@ def serve():
 
     def consume():
         while not stop.wait(0.12):
-            worker.once()
+            if worker.once():
+                from app.storage.db import db
+
+                with db() as conn:
+                    conn.execute(
+                        "UPDATE observation SET expires=now() WHERE region='TEST5' AND expires>now()"
+                    )
 
     thread = threading.Thread(target=consume, daemon=True)
     thread.start()

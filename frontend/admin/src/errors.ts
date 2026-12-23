@@ -1,6 +1,19 @@
 import { ApiError } from '../../shared/http'
 
 const labels: Record<string, string> = {
+  brand: '品牌',
+  published_on: '发布日期',
+  publication_note: '发布时间说明',
+  backfill_days: '回溯天数',
+  prompt_override: '预览提示词',
+  token_budget: '每批 Token 预算',
+  scheduler_enabled: '全局定时扫描',
+  expected_version: '记录版本',
+  region: '区域编号',
+  label: '区域名',
+  at_local: '定时时刻',
+  retry_minutes: '重试间隔',
+  max_retries: '重试次数',
   name: '名称',
   series: '系列',
   title: '标题',
@@ -29,6 +42,10 @@ const labels: Record<string, string> = {
   unit: '单位',
 }
 const messages: Record<string, string> = {
+  region_already_exists: '区域编号已存在，请使用其他编号或恢复已归档区域。',
+  only_one_publication_time: '仅日期和精确时刻只能选择一种。',
+  source_not_configured: '请先配置并启用来源。',
+  token_budget_reached: '本批模型用量已达预算。',
   stale_version: '版本已更新。请核对最新内容和当前操作。',
   preview_expired: '导入批次已过期，请重新预览。',
   conflict: '名称或编号已存在，请核对后重试。',
@@ -41,7 +58,9 @@ const messages: Record<string, string> = {
   reserved_category_name: '请更换名称，“全部”“全部分类”“待分类”为系统保留名称。',
   media_in_use: '图片仍在使用中，请先解除引用。',
   no_enabled_target_or_rule: '没有可执行的规则或来源，请检查是否启用且已配置。',
-  failed_run_required: '只有失败的任务可以重试。',
+  failed_run_required: '任务状态已变化，请刷新后重试。',
+  draft_requires_preview: '临时提示词只可用于预览。',
+
   body_image_required: '正文至少需要一张可用的已保存图片，请上传或从图片库插入。',
   body_text_required: '正文需要包含文字。',
   image_not_saved_or_missing: '图片不存在，请使用图片库或内置配图。',

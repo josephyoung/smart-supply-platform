@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from 'antd'
-import { beijing, regions, type Region } from '../../../shared/format'
+import { beijing, priceRange } from '../../../shared/format'
 import { useResource } from '../../../shared/resource'
 import { consoleApi as api } from '../api'
 import { Dialog, Feedback, Records } from '../ui'
@@ -9,11 +9,13 @@ import { reason } from '../tasks/Tasks'
 export default function History({
   sku,
   region,
+  label,
   name,
   close,
 }: {
   sku: string
-  region: Region
+  region: string
+  label: string
   name?: string
   close: () => void
 }) {
@@ -27,7 +29,7 @@ export default function History({
     }),
   )
   return (
-    <Dialog title={`采集历史 · ${name || sku} · ${regions[region]}`} close={close} width={860}>
+    <Dialog title={`采集历史 · ${name || sku} · ${label || region}`} close={close} width={860}>
       <Feedback result={result} />
       {result.data && (
         <Records
@@ -40,7 +42,9 @@ export default function History({
               render: (r) => (
                 <>
                   <b>{beijing(r.collected_at)}</b>
-                  <div className="quiet">规则 v{r.rule_version}</div>
+                  <div className="quiet">
+                    型号 v{r.model_revision} · 规则 v{r.rule_version}
+                  </div>
                 </>
               ),
             },
@@ -58,7 +62,7 @@ export default function History({
                   <>
                     {quote ? (
                       <div>
-                        {quote.merchant} · {quote.currency} {quote.amount}
+                        {quote.merchant} · {quote.currency} {priceRange(quote.amount, quote.amount_max)}
                         <div className="quiet">报价　{quote.source_quoted_at || '暂无'}</div>
                       </div>
                     ) : (

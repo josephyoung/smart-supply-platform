@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { Schedule } from '../tasks/Controls'
+import { StartRun } from '../tasks/Tasks'
+import type { Runs } from '../tasks/useRuns'
+import { useState, useEffect } from 'react'
 import { Alert, App, Button, Form, Input, Segmented, DatePicker } from 'antd'
 import dayjs from 'dayjs'
 import { beijing } from '../../../shared/format'
@@ -7,10 +10,23 @@ import { consoleApi as api, type Models } from '../api'
 import { useRefresh } from '../hooks'
 import { Dialog, Feedback, Records, required } from '../ui'
 
-export function Exchange({ day, updated }: { day: string; updated: () => void }) {
+export function Exchange({
+  day,
+  updated,
+  runs,
+  rev,
+}: {
+  runs: Runs
+  rev: number
+  day: string
+  updated: () => void
+}) {
   const fx = useResource(day, (scope) => api('get', '/admin/fx/{day}', { params: { day }, scope }))
-  const [modal, setModal] = useState<'edit' | 'history'>()
+  const [modal, setModal] = useState<'schedule' | 'run' | 'edit' | 'history'>()
   useRefresh(fx.reload)
+  useEffect(() => {
+    if (rev) fx.reload()
+  }, [rev, fx.reload])
   const close = () => setModal(undefined)
   const { data } = fx
   function done() {
@@ -30,15 +46,38 @@ export function Exchange({ day, updated }: { day: string; updated: () => void })
             <p className="quiet">
               {day}（北京时间）{data.version > 0 ? ' · v' + data.version : ''}
             </p>
+            <div className="quiet">
+              {data.origin === 'manual' ? '人工锁定' : data.origin === 'auto' ? '自动采集' : ''}{' '}
+              {data.source_day}{' '}
+              {data.source_url && /^https?:\/\//.test(data.source_url) && (
+                <a href={data.source_url} target="_blank" rel="noreferrer">
+                  汇率来源
+                </a>
+              )}
+              {data.published_at && ' · 发布 ' + beijing(data.published_at)}{' '}
+              {data.adopted && ' · 采用 ' + beijing(data.adopted)}
+            </div>
           </div>
           <div className="tools">
+            <Button onClick={() => setModal('schedule')}>定时配置</Button>
+            <Button onClick={() => setModal('run')}>采集汇率</Button>
             <Button type="link" onClick={() => setModal('history')}>
               汇率记录
             </Button>
             <Button onClick={() => setModal('edit')}>编辑</Button>
           </div>
+          {modal === 'schedule' && <Schedule close={close} reload={runs.reload} />}
+          {modal === 'run' && (
+            <StartRun
+              kind="fx"
+              close={close}
+              runs={runs}
+              options={[{ value: 'USD', label: '美元兑人民币' }]}
+              reload={done}
+            />
+          )}
           {modal === 'edit' && <FxForm initial={data} close={close} done={done} />}
-          {modal === 'history' && <FxHistory day={day} close={close} />}
+          {modal === 'history' && <FxHistory rev={rev} day={day} close={close} />}
         </>
       )}
     </section>
@@ -87,10 +126,10 @@ function FxForm({ initial, close, done }: Actions & { initial: Models['FX'] }) {
 
 type Period = 'day' | 'month' | 'year'
 
-function FxHistory({ day, close }: { day: string; close: () => void }) {
+function FxHistory({ day, close, rev }: { rev: number; day: string; close: () => void }) {
   const [period, setPeriod] = useState<Period>('day')
   const [date, setDate] = useState(day)
-  const history = useResource(period + date, (scope) =>
+  const history = useResource(period + date + rev, (scope) =>
     api('get', '/admin/fx/{day}/history', { params: { day: date }, query: { period }, scope }),
   )
   return (

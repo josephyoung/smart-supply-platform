@@ -64,3 +64,16 @@ test('离页停止，列表恢复任务，跟踪一批的全部 ID，部分失�
     fetcher.mock.restore()
   }
 })
+
+import { canRetry, type Run } from '../admin/src/tasks/useRuns'
+test('仅失败、部分完成或查价与汇率无结果可重试', () => {
+  for (const kind of ['market', 'fx', 'news']) {
+    const check = (state: string, result: object = {}) => canRetry({ kind, state, result } as Run)
+    assert.ok(check('failed'))
+    assert.ok(check('done', { outcome: 'partial' }))
+    assert.equal(check('done', { status: 'missing' }), kind !== 'news')
+    for (const state of ['queued', 'running', 'cancelled'])
+      assert.equal(check(state, { outcome: 'partial' }), false)
+    assert.equal(check('done', { status: 'quoted' }), false)
+  }
+})

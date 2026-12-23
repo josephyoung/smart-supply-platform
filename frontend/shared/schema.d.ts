@@ -272,12 +272,36 @@ export interface paths {
         /** Rules */
         get: operations["rules_admin_market_rules_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Region
+         * @description 创建区域。标识永久保留，默认停用，可在区域规则中配置和启用。
+         */
+        post: operations["create_region_admin_market_rules_post"];
         delete?: never;
         options?: never;
         head?: never;
         /** Edit Rules */
         patch: operations["edit_rules_admin_market_rules_patch"];
+        trace?: never;
+    };
+    "/admin/market-rules/{region}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Archive Region
+         * @description 停止并归档区域，保留历史。通过 PATCH archived=false 恢复。
+         */
+        delete: operations["archive_region_admin_market_rules__region__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/products/{sku}/references": {
@@ -697,6 +721,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/collection-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Collection Settings */
+        get: operations["collection_settings_admin_collection_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Collection Settings */
+        patch: operations["edit_collection_settings_admin_collection_settings_patch"];
+        trace?: never;
+    };
+    "/admin/collection-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Collection Health
+         * @description 仅查询采集进程和到期情况。queue_only 只处理已入队任务及相关换算。
+         */
+        get: operations["collection_health_admin_collection_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/agent-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Usage
+         * @description 按北京时间汇总已有的 Pi 计量。合批调用按唯一计量标识去重。
+         */
+        get: operations["agent_usage_admin_agent_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/agent-prompts": {
         parameters: {
             query?: never;
@@ -960,6 +1042,32 @@ export interface components {
              */
             updated: string;
         };
+        /** AgentUsage */
+        AgentUsage: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Metered Groups */
+            metered_groups: number;
+            /** Budget Reached Groups */
+            budget_reached_groups: number;
+            /** Task Records Without Meter */
+            task_records_without_meter: number;
+            /** Unreported Calls */
+            unreported_calls: number;
+            /** Usage */
+            usage: {
+                [key: string]: number;
+            } | null;
+            /** By Skill */
+            by_skill: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+        };
         /** Applied */
         Applied: {
             /**
@@ -995,6 +1103,11 @@ export interface components {
              * @description 仅能核实日期时的来源发布日期，不补零点
              */
             published_on?: string | null;
+            /**
+             * Publication Display
+             * @description 发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。
+             */
+            publication_display?: string | null;
             /**
              * Collected At
              * @description 首次入库时间
@@ -1058,6 +1171,10 @@ export interface components {
         Card: {
             /** Sku */
             sku: string;
+            /** Model Revision */
+            model_revision: number;
+            /** Brand */
+            brand: string;
             /** Name */
             name: string;
             /** Series */
@@ -1091,9 +1208,25 @@ export interface components {
             updated: string;
             /** Platform Price Cny */
             platform_price_cny: string | null;
-            /** Global Reference Min Usd */
+            /**
+             * Global Reference Min Usd
+             * @description 可展示的区域美元参考价最低值，含待更新报价。
+             */
             global_reference_min_usd: string | null;
-            /** Reference Count */
+            /**
+             * Global Reference Min Needs Refresh
+             * @description 最低参考价是否待更新。
+             */
+            global_reference_min_needs_refresh: boolean;
+            /**
+             * Global Reference Min Collected At
+             * @description 最低参考价的原采集时间，手动价或无价时为空。
+             */
+            global_reference_min_collected_at: string | null;
+            /**
+             * Reference Count
+             * @description 有美元参考价的区域数，含待更新报价。
+             */
             reference_count: number;
             /** Starting At */
             starting_at: boolean;
@@ -1172,6 +1305,37 @@ export interface components {
                 [key: string]: components["schemas"]["Manual"];
             };
         };
+        /** CollectionHealth */
+        CollectionHealth: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "offline" | "queue_only" | "scheduled";
+            /** Workers */
+            workers: components["schemas"]["WorkerStatus"][];
+            /** Queued */
+            queued: number;
+            /** Running */
+            running: number;
+            /** Overdue Regions */
+            overdue_regions: string[];
+            /** Interval Exceeds Validity */
+            interval_exceeds_validity: string[];
+            /** Overdue Sources */
+            overdue_sources: number;
+            /** Fx Due */
+            fx_due: boolean;
+        };
+        /** CollectionSettings */
+        CollectionSettings: {
+            /** Scheduler Enabled */
+            scheduler_enabled: boolean;
+            /** Token Budget */
+            token_budget: number | null;
+            /** Version */
+            version: number;
+        };
         /** Copy */
         Copy: {
             /** Markdown */
@@ -1217,6 +1381,10 @@ export interface components {
         Detail: {
             /** Sku */
             sku: string;
+            /** Model Revision */
+            model_revision: number;
+            /** Brand */
+            brand: string;
             /** Name */
             name: string;
             /** Series */
@@ -1250,9 +1418,25 @@ export interface components {
             updated: string;
             /** Platform Price Cny */
             platform_price_cny: string | null;
-            /** Global Reference Min Usd */
+            /**
+             * Global Reference Min Usd
+             * @description 可展示的区域美元参考价最低值，含待更新报价。
+             */
             global_reference_min_usd: string | null;
-            /** Reference Count */
+            /**
+             * Global Reference Min Needs Refresh
+             * @description 最低参考价是否待更新。
+             */
+            global_reference_min_needs_refresh: boolean;
+            /**
+             * Global Reference Min Collected At
+             * @description 最低参考价的原采集时间，手动价或无价时为空。
+             */
+            global_reference_min_collected_at: string | null;
+            /**
+             * Reference Count
+             * @description 有美元参考价的区域数，含待更新报价。
+             */
             reference_count: number;
             /** Starting At */
             starting_at: boolean;
@@ -1271,6 +1455,21 @@ export interface components {
              * @default 新建草稿
              */
             title?: string;
+        };
+        /** EditCollectionSettings */
+        EditCollectionSettings: {
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Scheduler Enabled
+             * @description 关闭后不再扫描定时任务，保留人工采集及其必要的汇率查询。
+             */
+            scheduler_enabled?: boolean | null;
+            /**
+             * Token Budget
+             * @description 每批模型 Token 预算，按已报告用量在回合间生效。传 null 恢复部署配置。
+             */
+            token_budget?: number | null;
         };
         /** EditPrompt */
         EditPrompt: {
@@ -1337,6 +1536,11 @@ export interface components {
              * @description 仅能核实日期时的来源发布日期，不补零点
              */
             published_on?: string | null;
+            /**
+             * Publication Display
+             * @description 发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。
+             */
+            publication_display?: string | null;
             /**
              * Collected At
              * @description 首次入库时间
@@ -1434,6 +1638,55 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HistoricalQuote
+         * @description 待更新的上次成功报价。原币、来源和采集时间保持不变，双币金额按本次查询的采用汇率换算。
+         */
+        HistoricalQuote: {
+            /** Merchant */
+            merchant: string;
+            /** Source Url */
+            source_url: string;
+            /** Source Role */
+            source_role: string | null;
+            /** Unit */
+            unit: string | null;
+            /** Availability */
+            availability: string | null;
+            /** Condition */
+            condition: string | null;
+            /** Tax Shipping */
+            tax_shipping: string | null;
+            /** Source Quoted At */
+            source_quoted_at: string | null;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Original Amount */
+            original_amount: string;
+            /** Original Amount Max */
+            original_amount_max: string | null;
+            /** Original Currency */
+            original_currency: string;
+            /** Reference Usd */
+            reference_usd: string | null;
+            /** Reference Usd Max */
+            reference_usd_max: string | null;
+            /** Reference Cny */
+            reference_cny: string | null;
+            /** Reference Cny Max */
+            reference_cny_max: string | null;
+            /** Conversion Status */
+            conversion_status: string;
+            cross_rate: components["schemas"]["CrossRate"] | null;
+        };
         /** Import */
         Import: {
             /** Content */
@@ -1471,6 +1724,11 @@ export interface components {
              * @description 仅能核实日期时的来源发布日期，不补零点
              */
             published_on?: string | null;
+            /**
+             * Publication Display
+             * @description 发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。
+             */
+            publication_display?: string | null;
             /**
              * Collected At
              * @description 首次入库时间
@@ -1618,6 +1876,11 @@ export interface components {
              */
             published_on?: string | null;
             /**
+             * Publication Display
+             * @description 发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。
+             */
+            publication_display?: string | null;
+            /**
              * Collected At
              * @description 首次入库时间
              */
@@ -1685,11 +1948,11 @@ export interface components {
             /** Sku */
             sku?: string | null;
             /** Region */
-            region?: ("CN_MAINLAND" | "NORTH_AMERICA" | "EUROPE" | "APAC_EX_CN") | null;
+            region?: string | null;
         };
         /**
          * MarketSample
-         * @description 附带条件的公开参考样本，和当前单件采购价分开返回。
+         * @description 补充参考样本，和主参考价分开返回。
          */
         MarketSample: {
             /** Basis */
@@ -1759,6 +2022,35 @@ export interface components {
             /** Migrated */
             migrated: number;
         };
+        /** NewRegion */
+        NewRegion: {
+            /** Label */
+            label: string;
+            /** Sort */
+            sort?: number | null;
+            /**
+             * Instruction
+             * @default
+             */
+            instruction?: string;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled?: boolean;
+            /**
+             * Interval Minutes
+             * @default 360
+             */
+            interval_minutes?: number;
+            /**
+             * Valid Hours
+             * @default 48
+             */
+            valid_hours?: number;
+            /** Region */
+            region: string;
+        };
         /** NewsRun */
         NewsRun: {
             /**
@@ -1783,6 +2075,8 @@ export interface components {
         Observation: {
             /** Id */
             id: number;
+            /** Model Revision */
+            model_revision: number;
             /** Sku */
             sku: string;
             /** Region */
@@ -1810,6 +2104,10 @@ export interface components {
         OwnerProduct: {
             /** Sku */
             sku: string;
+            /** Model Revision */
+            model_revision: number;
+            /** Brand */
+            brand: string;
             /** Name */
             name: string;
             /** Series */
@@ -1864,12 +2162,27 @@ export interface components {
              * @enum {string}
              */
             status: "manual" | "cleared" | "expired" | "fresh" | "missing" | "failed" | "unconfigured" | "awaiting_collection" | "queued" | "running";
-            /** Reference Usd */
+            /**
+             * Reference Usd
+             * @description 美元单价，区间报价时为起价。
+             */
             reference_usd: string | null;
-            /** Reference Cny */
+            /**
+             * Reference Usd Max
+             * @description 美元区间上限，单价时为空。
+             */
+            reference_usd_max?: string | null;
+            /**
+             * Reference Cny
+             * @description 人民币单价，区间报价时为起价。
+             */
             reference_cny: string | null;
+            /** Reference Cny Max */
+            reference_cny_max?: string | null;
             /** Original Amount */
             original_amount: string | null;
+            /** Original Amount Max */
+            original_amount_max?: string | null;
             /** Original Currency */
             original_currency: string | null;
             cross_rate: components["schemas"]["CrossRate"] | null;
@@ -1879,18 +2192,54 @@ export interface components {
             adopted_rate: string | null;
             /** Fx Version */
             fx_version: number;
-            /** Rule Version */
+            /**
+             * Rule Version
+             * @description 区域当前的抓取规则版本。
+             */
             rule_version: number;
+            /**
+             * Quote Rule Version
+             * @description 实际产生所展示自动报价的规则版本。更改指令后，下次采集成功才替换报价。
+             */
+            quote_rule_version?: number | null;
             /** Merchant */
             merchant: string | null;
+            /** Source Role */
+            source_role?: string | null;
+            /**
+             * Availability
+             * @description 来源商家的供货状态，与平台库存独立。
+             */
+            availability?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Condition */
+            condition?: string | null;
+            /** Tax Shipping */
+            tax_shipping?: string | null;
             /** Source Url */
             source_url: string | null;
             /** Source Quoted At */
             source_quoted_at: string | null;
             /** Collected At */
             collected_at: string | null;
-            /** Refresh Status */
+            /**
+             * Refresh Status
+             * @description 刷新进度或最近未更新的原因。queued 排队，running 采集中，failed 失败，missing 本次未找到报价。
+             */
             refresh_status: string | null;
+            /**
+             * Needs Refresh
+             * @description 报价已过期或最近刷新未取得新价时为 true。保留金额并标注待更新，采集时间仍为上次成功时间。
+             */
+            needs_refresh: boolean;
+            /**
+             * Expires At
+             * @description 报价时效截止时间。到期只改变状态，不清空价格。
+             */
+            expires_at?: string | null;
+            /** @description 待更新时返回与主金额字段一致的上次成功报价。 */
+            last_verified?: components["schemas"]["HistoricalQuote"] | null;
             market_sample?: components["schemas"]["MarketSample"] | null;
             /** Version */
             version: number;
@@ -1955,6 +2304,11 @@ export interface components {
             sku?: string;
             /** Name */
             name: string;
+            /**
+             * Brand
+             * @default
+             */
+            brand?: string;
             /** Series */
             series: string;
             /**
@@ -2006,7 +2360,10 @@ export interface components {
             /** Overseas Location */
             overseas_location?: string | null;
         };
-        /** Reference */
+        /**
+         * Reference
+         * @description 自动报价过期、暂停采集或后续未取到新报价时，金额与来源仍取自上次成功采集。
+         */
         Reference: {
             /** Sku */
             sku: string;
@@ -2024,12 +2381,27 @@ export interface components {
              * @enum {string}
              */
             status: "manual" | "cleared" | "expired" | "fresh" | "missing" | "failed" | "unconfigured" | "awaiting_collection" | "queued" | "running";
-            /** Reference Usd */
+            /**
+             * Reference Usd
+             * @description 美元单价，区间报价时为起价。
+             */
             reference_usd: string | null;
-            /** Reference Cny */
+            /**
+             * Reference Usd Max
+             * @description 美元区间上限，单价时为空。
+             */
+            reference_usd_max?: string | null;
+            /**
+             * Reference Cny
+             * @description 人民币单价，区间报价时为起价。
+             */
             reference_cny: string | null;
+            /** Reference Cny Max */
+            reference_cny_max?: string | null;
             /** Original Amount */
             original_amount: string | null;
+            /** Original Amount Max */
+            original_amount_max?: string | null;
             /** Original Currency */
             original_currency: string | null;
             cross_rate: components["schemas"]["CrossRate"] | null;
@@ -2039,18 +2411,54 @@ export interface components {
             adopted_rate: string | null;
             /** Fx Version */
             fx_version: number;
-            /** Rule Version */
+            /**
+             * Rule Version
+             * @description 区域当前的抓取规则版本。
+             */
             rule_version: number;
+            /**
+             * Quote Rule Version
+             * @description 实际产生所展示自动报价的规则版本。更改指令后，下次采集成功才替换报价。
+             */
+            quote_rule_version?: number | null;
             /** Merchant */
             merchant: string | null;
+            /** Source Role */
+            source_role?: string | null;
+            /**
+             * Availability
+             * @description 来源商家的供货状态，与平台库存独立。
+             */
+            availability?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Condition */
+            condition?: string | null;
+            /** Tax Shipping */
+            tax_shipping?: string | null;
             /** Source Url */
             source_url: string | null;
             /** Source Quoted At */
             source_quoted_at: string | null;
             /** Collected At */
             collected_at: string | null;
-            /** Refresh Status */
+            /**
+             * Refresh Status
+             * @description 刷新进度或最近未更新的原因。queued 排队，running 采集中，failed 失败，missing 本次未找到报价。
+             */
             refresh_status: string | null;
+            /**
+             * Needs Refresh
+             * @description 报价已过期或最近刷新未取得新价时为 true。保留金额并标注待更新，采集时间仍为上次成功时间。
+             */
+            needs_refresh: boolean;
+            /**
+             * Expires At
+             * @description 报价时效截止时间。到期只改变状态，不清空价格。
+             */
+            expires_at?: string | null;
+            /** @description 待更新时返回与主金额字段一致的上次成功报价。 */
+            last_verified?: components["schemas"]["HistoricalQuote"] | null;
         };
         /** Retail */
         Retail: {
@@ -2061,8 +2469,10 @@ export interface components {
         };
         /** Rule */
         "Rule-Input": {
-            /** Expected Version */
-            expected_version: number;
+            /** Label */
+            label?: string | null;
+            /** Sort */
+            sort?: number | null;
             /** Instruction */
             instruction?: string | null;
             /** Enabled */
@@ -2071,6 +2481,10 @@ export interface components {
             interval_minutes?: number | null;
             /** Valid Hours */
             valid_hours?: number | null;
+            /** Expected Version */
+            expected_version: number;
+            /** Archived */
+            archived?: boolean | null;
         };
         /** Rule */
         "Rule-Output": {
@@ -2078,6 +2492,10 @@ export interface components {
             region: string;
             /** Label */
             label: string;
+            /** Sort */
+            sort: number;
+            /** Archived */
+            archived: boolean;
             /** Configured */
             configured: boolean;
             /** Instruction */
@@ -2110,6 +2528,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Model Revision */
+            model_revision: number;
             /** Prompt Version */
             prompt_version: number;
             /** Prompt Override */
@@ -2354,6 +2774,11 @@ export interface components {
              */
             published_on?: string | null;
             /**
+             * Publication Display
+             * @description 发布时间展示文本。时刻按北京时间 YYYY-MM-DD HH:mm，仅有日期按原文 YYYY-MM-DD，未知为 null。
+             */
+            publication_display?: string | null;
+            /**
              * Collected At
              * @description 首次入库时间
              */
@@ -2397,6 +2822,22 @@ export interface components {
             expected_version: number;
             /** Visible */
             visible: boolean;
+        };
+        /** WorkerStatus */
+        WorkerStatus: {
+            /** Queue Only */
+            queue_only: boolean;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Token Budget */
+            token_budget: number | null;
+            /** Max Followups */
+            max_followups: number;
+            /** Refresh Lead Minutes */
+            refresh_lead_minutes: number;
         };
         /** Edit */
         app__api__content__Edit: {
@@ -2456,6 +2897,8 @@ export interface components {
             overseas_location?: string | null;
             /** Name */
             name?: string | null;
+            /** Brand */
+            brand?: string | null;
             /** Series */
             series?: string | null;
             /** Intro */
@@ -2891,7 +3334,7 @@ export interface operations {
     references_v1_products__sku__references_get: {
         parameters: {
             query?: {
-                region?: ("CN_MAINLAND" | "NORTH_AMERICA" | "EUROPE" | "APAC_EX_CN") | null;
+                region?: string | null;
             };
             header?: never;
             path: {
@@ -3058,7 +3501,9 @@ export interface operations {
     };
     rules_admin_market_rules_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3072,6 +3517,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Items_Rule_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_region_admin_market_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRegion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3096,6 +3583,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Items_Rule_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_region_admin_market_rules__region__delete: {
+        parameters: {
+            query: {
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                region: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule-Output"];
                 };
             };
             /** @description Validation Error */
@@ -3184,7 +3704,7 @@ export interface operations {
             header?: never;
             path: {
                 sku: string;
-                region: "CN_MAINLAND" | "NORTH_AMERICA" | "EUROPE" | "APAC_EX_CN";
+                region: string;
             };
             cookie?: never;
         };
@@ -4126,6 +4646,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Editor"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    collection_settings_admin_collection_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionSettings"];
+                };
+            };
+        };
+    };
+    edit_collection_settings_admin_collection_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditCollectionSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    collection_health_admin_collection_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionHealth"];
+                };
+            };
+        };
+    };
+    agent_usage_admin_agent_usage_get: {
+        parameters: {
+            query?: {
+                day?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentUsage"];
                 };
             };
             /** @description Validation Error */
