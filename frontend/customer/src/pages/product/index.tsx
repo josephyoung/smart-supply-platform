@@ -1,16 +1,9 @@
 import { useState } from 'react'
-import Taro, { useRouter } from '@tarojs/taro'
+import { useRouter } from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
 import { ApiError } from '../../../../shared/http'
 import { useResource } from '../../../../shared/resource'
-import {
-  priceRange,
-  visibleQuote,
-  quoteNeedsRefresh,
-  conditions,
-  refreshText,
-  beijing,
-} from '../../../../shared/format'
+import { priceRange, visibleQuote, quoteNeedsRefresh, refreshText } from '../../../../shared/format'
 import { get, type Models } from '../../api'
 import { Page, Photo, State, back, usePageData } from '../../ui'
 import { Price, Rate, Stocks } from '../../quotes'
@@ -130,16 +123,6 @@ function RegionQuote({ item }: { item: Models['Reference'] }) {
         )}
         {row.conversion_status === 'missing_fx' && <View className="hint">暂无当日汇率</View>}
         {row.conversion_status === 'missing_cross_rate' && <View className="hint">暂无交叉汇率</View>}
-        {row.merchant && <View className="hint">{row.merchant}</View>}
-        {conditions(row) && <View className="hint">{conditions(row)}</View>}
-        {row.source_quoted_at && <View className="hint">报价日 {row.source_quoted_at}</View>}
-        {row.collected_at && <View className="hint">采集 {beijing(row.collected_at)}（北京）</View>}
-        {row.expires_at && <View className="hint">到期 {beijing(row.expires_at)}（北京）</View>}
-        {row.source_url && /^https?:\/\//.test(row.source_url) && (
-          <Tap className="copySource" onClick={() => Taro.setClipboardData({ data: row.source_url! })}>
-            复制来源链接
-          </Tap>
-        )}
       </View>
     </View>
   )

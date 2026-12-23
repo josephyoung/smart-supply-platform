@@ -645,3 +645,41 @@ details summary {
     padding-inline: 2px;
   }
 }
+.centerPage .globalPlan {
+  background: #f7f9ff;
+  padding-block: 18px;
+}
+.globalPlan .status {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.globalPlan .quiet {
+  margin-top: 6px;
+}
+.planHint {
+  padding: 10px 16px;
+}
+.planActions {
+  gap: 10px;
+}
+.centerPage .toolbar .search {
+  width: min(205px, 100%);
+}
+.centerPage .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .centerPage .kindFilter {
+    gap: 5px;
+  }
+  .centerPage .kindFilter .ant-btn {
+    padding-inline: 8px;
+    flex: 1 0 auto;
+  }
+  .centerPage .planActions {
+    justify-content: flex-end;
+  }
+  .centerPage .toolbar .search {
+    width: 100%;
+  }
+}

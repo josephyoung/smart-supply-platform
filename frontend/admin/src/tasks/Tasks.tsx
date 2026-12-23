@@ -1,197 +1,173 @@
 import { useState } from 'react'
-import { Alert, App, Form, Radio, Select, Input, InputNumber } from 'antd'
-import { beijing, publicationText, priceRange } from '../../../shared/format'
+import { Alert, App, Form, Radio, Select, Input, InputNumber, Tag } from 'antd'
+import { beijing, publicationText, today } from '../../../shared/format'
 import { consoleApi as api } from '../api'
 import ActionButton from '../ActionButton'
 import { explain } from '../errors'
 import { Dialog, LinkButton, Pager, Records, requiredValue } from '../ui'
-import { Controls } from './Controls'
+
 import { canRetry, type Kind, pending, type Run, type Runs } from './useRuns'
 
-const stateText: Record<string, string> = {
-  queued: '排队中',
-  running: '处理中',
-  done: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
-}
-const reasons: Record<string, string> = {
-  incomplete_scan: '仍有来源未扫描完成',
-  review_incomplete: '报价复核未完成',
-  token_budget_reached: '已达到模型预算',
-  budget_reached: '已达到本批预算',
-  outside_collection_window: '超出采集时间范围',
-  invalid_article_fields: '部分资讯字段无效',
-  no_price: '未取得可用报价',
-  agent_timeout: '采集超时',
-  rate_limited: '上游限流',
-  missing_model_configuration: '缺少模型配置',
-  configuration_changed: '配置已变更，请按新配置提交',
-  install_pi_runtime: '需安装 Pi 运行时',
-}
-export function reason(value: unknown) {
-  const code = typeof value === 'string' ? value : ''
-  return Object.hasOwn(reasons, code) ? reasons[code] : '未能完成，请核对配置及采集服务'
+import { resultText, status, reason } from './results'
+import { available, kinds, matchPlan, requestScope, type Plan, type Filter } from './plans'
+import { KindFilter } from './Controls'
+
+const statusColor: Record<string, string> = {
+  已完成: 'success',
+  失败: 'error',
+  部分完成: 'warning',
+  待复核: 'warning',
+  排队中: 'processing',
+  执行中: 'processing',
 }
 
-function resultText(row: Run) {
-  if (pending(row))
-    return Date.now() - Date.parse(row.created) > 180000
-      ? '等待较久，请查看采集设置与运行状态。'
-      : '等待结果'
-  const { result: r } = row
-  if (row.state === 'cancelled') return '请按最新配置重新提交'
-  if (row.state !== 'done') return reason(r.reason)
-  const partial =
-    r.outcome === 'partial' ? '部分完成 · ' + reason(r.reason || r.continuation_stopped) + ' · ' : ''
-  if (row.kind === 'market') {
-    const q = r.quote
-    if (
-      r.status === 'quoted' &&
-      q &&
-      typeof q === 'object' &&
-      'amount' in q &&
-      'currency' in q &&
-      typeof q.amount === 'string'
-    )
-      return (
-        partial +
-        String(q.currency) +
-        ' ' +
-        priceRange(
-          q.amount,
-          'amount_max' in q && typeof q.amount_max === 'string' ? q.amount_max : null,
-        )
-      )
-    return partial + (r.status === 'review_pending' ? '复核未完成' : '本次未找到新价')
-  }
-  if (row.kind === 'fx') {
-    const crosses = Array.isArray(r.applied_crosses) ? r.applied_crosses.join('、') : ''
-    if (r.status === 'missing') return partial + '本次未查到汇率'
-    const state =
-      r.applied === 'updated'
-        ? '已更新'
-        : r.applied === 'unchanged'
-          ? '汇率未变'
-          : r.applied === 'manual_preserved'
-            ? '保留人工汇率'
-            : ''
-    return (
-      partial +
-      [
-        r.cross_currency ? '交叉汇率 ' + r.cross_currency : r.rate,
-        r.source_day,
-        state,
-        crosses && '已采用 ' + crosses,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    )
-  }
-  if (row.preview) return partial + `候选 ${Array.isArray(r.items) ? r.items.length : 0} 条`
-  return (
-    partial +
-    `新增 ${r.added ?? 0} 条，重复 ${r.duplicates ?? 0} 条，遗漏 ${r.omitted_count ?? 0} 条，排除 ${r.excluded_count ?? 0} 条`
-  )
-}
-
-export function RunNotice({ runs, open }: { runs: Runs; open: () => void }) {
-  if (runs.error)
-    return (
-      <Alert
-        showIcon
-        type="error"
-        title={explain(runs.error)}
-        action={
-          <ActionButton busy={runs.loading} onClick={runs.reload}>
-            刷新任务
-          </ActionButton>
-        }
-      />
-    )
+function RunNotice({ runs, only, toggle }: { runs: Runs; only: boolean; toggle: () => void }) {
   const ids = new Set(runs.batch)
-  const rows = runs.rows.filter((r) => (ids.size ? ids.has(r.id) : pending(r)))
-  const count = ids.size || rows.length
+  const rows = runs.rows.filter((r) => ids.has(r.id))
+  const count = ids.size
   if (!count) return null
   const completed = rows.filter((row) => !pending(row))
-  const failed = rows.filter((r) => r.state === 'failed').length
-  const added = rows.filter((r) => !r.preview && r.kind === 'news' && r.state === 'done')
-  const summary = [
-    '采集进度 ' + completed.length + ' / ' + count,
-    '已完成 ' + rows.filter((r) => r.state === 'done' && r.result.outcome !== 'partial').length,
-    '部分完成 ' + rows.filter((r) => r.state === 'done' && r.result.outcome === 'partial').length,
-    '已取消 ' + rows.filter((r) => r.state === 'cancelled').length,
-    '已取得报价 ' +
-      rows.filter((r) => r.kind === 'market' && r.state === 'done' && r.result.status === 'quoted')
-        .length,
-    failed ? '失败 ' + failed + ' 项' : '',
-    added.length
-      ? '新增资讯 ' + added.reduce((n, r) => n + Number(r.result.added ?? 0), 0) + ' 条'
-      : '',
-  ].filter(Boolean)
+  const summary = ['采集进度 ' + completed.length + ' / ' + count]
+  if (rows.length && rows.every((r) => r.preview)) summary.push('仅预览，不发布')
+  const totals = new Map<string, number>()
+  for (const row of completed) {
+    const label = status(row)
+    totals.set(label, (totals.get(label) ?? 0) + 1)
+  }
+  for (const [label, n] of totals) summary.push(label + ' ' + n + ' 项')
+  const added = completed.reduce(
+    (sum, r) =>
+      !r.preview && r.kind === 'news' && r.state === 'done' ? sum + Number(r.result.added ?? 0) : sum,
+    0,
+  )
+  if (added) summary.push('新增资讯 ' + added + ' 条')
   return (
     <div className="runNotice spread" role="status">
       <span>{summary.join('　')}</span>
-      <LinkButton onClick={open}>查看任务</LinkButton>
+      <div className="actions">
+        <LinkButton onClick={toggle}>{only ? '显示全部记录' : '只看本次'}</LinkButton>
+        {completed.length === count && (
+          <LinkButton
+            onClick={() => {
+              if (only) toggle()
+              runs.dismiss()
+            }}
+          >
+            收起
+          </LinkButton>
+        )}
+      </div>
     </div>
   )
 }
 
 export function Tasks({
   runs,
-  targets,
   reload,
-  skus = {},
+  scope,
+  resetScope,
+  initialBatch,
+  plans,
+  labels,
+  skus,
 }: {
   runs: Runs
   reload: () => void
-  targets: Record<string, string>
-  skus?: Record<string, string>
+  scope?: Plan
+  resetScope: () => void
+  initialBatch: boolean
+  plans: Plan[]
+  labels: Map<string, string>
+  skus: Map<string, string>
 }) {
-  const [filter, select] = useState('all')
-  const visible = runs.rows.filter((row) => filter === 'all' || row.kind === filter)
+  const [filter, select] = useState<Filter>(scope?.kind ?? 'all')
+  const [only, batch] = useState(initialBatch)
+  const [q, search] = useState('')
+  const [state, choose] = useState('')
   const [page, setPage] = useState(1)
   const [view, setView] = useState<Run>()
   const [retry, setRetry] = useState<Run>()
   const size = 12
-  const target = (row: Run) =>
-    row.kind === 'fx'
-      ? '汇率 · ' + row.target
-      : [
-          row.sku && (Object.hasOwn(skus, row.sku) ? skus[row.sku] : row.sku),
-          Object.hasOwn(targets, row.target) ? targets[row.target] : row.target,
-        ]
-          .filter(Boolean)
-          .join(' · ')
+  function target(row: Run) {
+    if (row.kind === 'fx') return '美元兑人民币 · ' + row.target
+    if (row.kind === 'news') return matchPlan(plans, 'news', row.target)?.name ?? row.target
+    return [row.sku && (skus.get(row.sku) ?? row.sku), labels.get(row.target) ?? row.target]
+      .filter(Boolean)
+      .join(' · ')
+  }
+  function reset() {
+    resetScope()
+    select('all')
+    search('')
+    choose('')
+    batch(false)
+    setPage(1)
+  }
+  const ids = new Set(runs.batch)
+  const visible = runs.rows.filter(
+    (r) =>
+      (!only || ids.has(r.id)) &&
+      (filter === 'all' || r.kind === filter) &&
+      (!scope || (r.kind === scope.kind && (r.kind === 'fx' || r.target === scope.id))) &&
+      (!state || state === status(r)) &&
+      target(r).toLowerCase().includes(q.trim().toLowerCase()),
+  )
+  const canRun = retry && matchPlan(plans, retry.kind, retry.target)
   return (
     <>
+      <RunNotice
+        runs={runs}
+        only={only}
+        toggle={() => {
+          reset()
+          batch(!only)
+        }}
+      />
       <div className="toolbar">
-        <h2>采集任务</h2>
-        {runs.rows.some((r) => r.kind === 'fx' || r.kind === 'market') && (
-          <Select
-            aria-label="任务类型"
-            value={filter}
-            onChange={(v) => {
-              select(v)
-              setPage(1)
-            }}
-            options={[
-              { value: 'all', label: '全部任务' },
-              { value: 'market', label: '市场采集' },
-              { value: 'fx', label: '汇率采集' },
-            ]}
-          />
-        )}
-        <Controls
-          reload={() => {
-            reload()
-            runs.reload()
+        <KindFilter
+          value={filter}
+          onChange={(v) => {
+            select(v)
+            resetScope()
+            setPage(1)
           }}
         />
-        <ActionButton busy={runs.loading} onClick={runs.reload}>
-          刷新任务
-        </ActionButton>
+        <div className="tools">
+          <Input
+            className="search"
+            aria-label="查找任务目标"
+            placeholder="查找任务目标"
+            allowClear
+            value={q}
+            onChange={(e) => {
+              search(e.target.value)
+              setPage(1)
+            }}
+          />
+          <Select
+            aria-label="筛选任务状态"
+            value={state}
+            options={[
+              { value: '', label: '全部状态' },
+              ...Array.from(new Set(runs.rows.map(status)), (value) => ({ label: value, value })),
+            ]}
+            onChange={(v) => {
+              choose(v)
+              setPage(1)
+            }}
+          />
+          <LinkButton onClick={reset}>重置</LinkButton>
+          <ActionButton busy={runs.loading} onClick={reload}>
+            刷新记录
+          </ActionButton>
+        </div>
       </div>
+      {scope && (
+        <div className="toolbar">
+          仅看目标　{scope.name}
+          <LinkButton onClick={reset}>取消限定</LinkButton>
+        </div>
+      )}
       {runs.error && <Alert type="error" title={explain(runs.error)} />}
       <Records
         rows={visible.slice((page - 1) * size, page * size)}
@@ -200,12 +176,12 @@ export function Tasks({
         empty="暂无采集任务"
         columns={[
           {
-            title: '目标',
+            title: '任务目标',
             render: (r) => (
               <>
                 <b>{target(r)}</b>
                 <div className="quiet">
-                  {r.preview ? '预览' : '正式采集'} · v{r.version}
+                  {kinds[r.kind as Kind]} · {r.preview ? '预览' : '正式采集'} · v{r.version}
                 </div>
               </>
             ),
@@ -213,19 +189,15 @@ export function Tasks({
           { title: '提交时间（北京）', render: (r) => beijing(r.created) },
           {
             title: '状态',
-            render: (r) => (
-              <span className={r.state === 'failed' ? 'danger' : ''}>
-                {stateText[r.state] || r.state}
-              </span>
-            ),
+            render: (r) => <Tag color={statusColor[status(r)]}>{status(r)}</Tag>,
           },
-          { title: '结果', render: resultText },
+          { title: '结果摘要', render: resultText },
           {
             title: '操作',
             actions: true,
             render: (r) => (
               <div className="actions">
-                <LinkButton onClick={() => setView(r)}>查看</LinkButton>
+                <LinkButton onClick={() => setView(r)}>详情</LinkButton>
                 {canRetry(r) && <LinkButton onClick={() => setRetry(r)}>重试</LinkButton>}
               </div>
             ),
@@ -243,18 +215,20 @@ export function Tasks({
       {retry && (
         <Dialog
           title="重试采集任务"
-          recover={() => {
-            runs.reload()
-            reload()
-          }}
+          recover={reload}
           close={() => setRetry(undefined)}
+          disabled={!canRun || !available(canRun)}
           ok="确认重试"
           submit={async () => {
             await runs.retry(retry)
-            setPage(1)
+            reset()
+            batch(true)
           }}
         >
           <p>
+            {!canRun || !available(canRun)
+              ? '请先在定时计划中启用并配置该目标。'
+              : '沿用原任务的临时指令和单次回溯。'}
             按当前配置重新{retry.preview ? '预览' : '正式采集'}「{target(retry)}」，将跟踪新任务。
           </p>
         </Dialog>
@@ -270,7 +244,7 @@ function RunDetails({ row, target, close }: { row: Run; target: string; close: (
       <div className="stack">
         <div>
           <b>
-            {stateText[row.state]}　{resultText(row)}
+            {status(row)}　{resultText(row)}
           </b>
           <div className="quiet">
             任务 ID　{row.id} {row.model_revision != null && ' · 型号 v' + row.model_revision}{' '}
@@ -325,88 +299,131 @@ function RunDetails({ row, target, close }: { row: Run; target: string; close: (
   )
 }
 
-type RunProps = {
+type RunFields = {
   kind: Kind
-  close: () => void
-  runs: Runs
-  options: { value: string; label: string }[]
-  preset?: string
-  product?: { name: string; sku: string }
-  reload: () => void
+  target?: string
+  sku?: string
+  preview: boolean
+  prompt_override?: string
+  backfill_days?: number
 }
-export function StartRun({ kind, close, runs, options, preset, product, reload }: RunProps) {
-  const [form] = Form.useForm<{
-    target: string
-    preview: boolean
-    prompt_override?: string
-    backfill_days?: number
-  }>()
+export function StartRun({
+  plan,
+  plans,
+  models,
+  sku,
+  runs,
+  close,
+  reload,
+  submitted,
+}: {
+  plan: Plan
+  plans: Plan[]
+  models: { name: string; sku: string }[]
+  sku: string
+  runs: Runs
+  close: () => void
+  reload: () => void
+  submitted: () => void
+}) {
+  const [form] = Form.useForm<RunFields>()
+  const kind = Form.useWatch('kind', form) ?? plan.kind
   const target = Form.useWatch('target', form)
-  const preview = Form.useWatch('preview', form) ?? true
+  const product = Form.useWatch('sku', form)
+  const preview = Form.useWatch('preview', form) ?? false
   const { message } = App.useApp()
-  const selected = options.find((opt) => opt.value === target)
+  const options = plans
+    .filter((p) => p.kind === kind && available(p))
+    .map((p) => ({ value: p.id, label: p.name }))
+  if (options.length > 1)
+    options.push({ value: '*', label: kind === 'market' ? '全部可采集区域' : '全部已启用来源' })
+  const products = models.map((p) => ({ value: p.sku, label: p.name + '（' + p.sku + '）' }))
+  if (products.length) products.push({ value: '*', label: '全部启用型号' })
+  const scope = requestScope(kind, plans, models, target, product)
   return (
-    <Dialog
+    <Dialog<RunFields>
+      title="立即采集"
       form={form}
-      title={kind === 'fx' ? '采集汇率' : product ? '采集参考价' : '抓取资讯'}
       close={close}
-      initial={{ target: preset ?? options[0]?.value, preview: true }}
+      initial={{
+        kind: plan.kind,
+        target: plan.id,
+        sku: models.find((p) => p.sku === sku)?.sku ?? models[0]?.sku,
+        preview: false,
+      }}
+      disabled={!scope}
       ok={preview ? '开始预览' : '确认正式采集'}
-      disabled={!selected}
-      submit={async (values) => {
-        if (!values.target || !options.some((opt) => opt.value === values.target))
-          throw new Error('请明确选择采集目标')
-        if (kind === 'market' && !product?.sku) throw new Error('请重新选择型号和区域')
-        const prompt = values.prompt_override?.trim()
+      submit={async (v) => {
+        const selection = requestScope(v.kind, plans, models, v.target, v.sku)
+        if (!selection) throw new Error('请重新选择可用目标')
+        const prompt = v.prompt_override?.trim()
         const common = {
-          preview: values.preview,
-          ...(values.preview && prompt ? { prompt_override: prompt } : {}),
+          preview: v.preview,
+          ...(v.preview && prompt ? { prompt_override: prompt } : {}),
         }
         const ids =
-          kind === 'fx'
+          v.kind === 'fx'
             ? await api('post', '/admin/fx-runs', { body: common })
-            : kind === 'market'
+            : v.kind === 'market'
               ? await api('post', '/admin/market-runs', {
-                  body: {
-                    ...common,
-                    sku: product!.sku,
-                    ...(values.target === '*' ? {} : { region: values.target }),
-                  },
+                  body: { ...common, sku: selection.sku, region: selection.region },
                 })
               : await api('post', '/admin/news-runs', {
                   body: {
                     ...common,
-                    source_id: values.target,
-                    ...(values.backfill_days == null ? {} : { backfill_days: values.backfill_days }),
+                    source_id: selection.source_id,
+                    ...(v.backfill_days == null ? {} : { backfill_days: v.backfill_days }),
                   },
                 })
         runs.track(ids)
+        submitted()
         message.success('已提交 ' + ids.job_ids.length + ' 个任务')
       }}
-      recover={(e) => {
-        if ([404, 409].includes(e.status)) {
-          reload()
-          runs.reload()
-        }
-      }}
+      recover={reload}
     >
-      {product && (
-        <p className="help">
-          型号　{product.name}（{product.sku}）
-        </p>
-      )}
-      <Form.Item
-        name="target"
-        label={kind === 'fx' ? '币种' : product ? '区域' : '资讯来源'}
-        rules={[requiredValue]}
-      >
-        <Select options={options} placeholder="请选择启用的目标" />
+      <Form.Item name="kind" label="采集类型" rules={[requiredValue]}>
+        <Select
+          options={Object.entries(kinds).map(([value, label]) => ({ value, label }))}
+          onChange={(v) => form.setFieldValue('target', v === plan.kind ? plan.id : undefined)}
+        />
       </Form.Item>
-      <Form.Item name="preview" label="采集方式" rules={[requiredValue]}>
+      {kind === 'fx' ? (
+        <p>当日美元兑人民币 · {today()}（北京）</p>
+      ) : (
+        <>
+          {kind === 'market' && (
+            <Form.Item name="sku" label="商品型号" rules={[requiredValue]}>
+              <Select
+                allowClear
+                showSearch={{ optionFilterProp: 'label' }}
+                options={products}
+                placeholder="请选择启用型号"
+              />
+            </Form.Item>
+          )}
+          <Form.Item
+            name="target"
+            label={kind === 'market' ? '区域' : '资讯来源'}
+            rules={[requiredValue]}
+          >
+            <Select allowClear options={options} placeholder="请选择已启用的目标" />
+          </Form.Item>
+          {kind === 'news' && (
+            <Form.Item
+              name="backfill_days"
+              label="本次重新回溯（天，留空自动采集）"
+              rules={[{ type: 'integer', min: 1, max: 3650 }]}
+            >
+              <InputNumber min={1} max={3650} />
+            </Form.Item>
+          )}
+        </>
+      )}
+      <Form.Item name="preview" label="运行方式">
         <Radio.Group
           options={[
-            { value: true, label: '预览' },
             { value: false, label: '正式采集' },
+            { value: true, label: '仅预览' },
           ]}
         />
       </Form.Item>
@@ -415,21 +432,21 @@ export function StartRun({ kind, close, runs, options, preset, product, reload }
           <Input.TextArea rows={3} />
         </Form.Item>
       )}
-      {kind === 'news' && (
-        <Form.Item
-          name="backfill_days"
-          label="本次重新回溯（天，留空自动采集）"
-          rules={[{ type: 'integer', min: 1, max: 3650 }]}
-        >
-          <InputNumber min={1} max={3650} />
-        </Form.Item>
-      )}
       <Alert
-        type={preview ? 'info' : 'warning'}
         showIcon
-        title={[product?.name, selected?.label, preview ? '仅预览，不发布' : '正式采集并保存结果']
-          .filter(Boolean)
-          .join(' · ')}
+        type={preview ? 'info' : 'warning'}
+        title={
+          scope
+            ? [
+                kind === 'market' && products.find((p) => p.value === product)?.label,
+                kind === 'fx' ? '当日汇率' : options.find((p) => p.value === target)?.label,
+                '本次涉及 ' + scope.count + ' 项',
+                preview ? '仅预览，不发布' : '正式采集并保存结果，不修改计划',
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : '请先选择可用的采集目标'
+        }
       />
     </Dialog>
   )

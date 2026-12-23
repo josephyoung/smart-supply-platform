@@ -30,7 +30,7 @@ export type Rule = Models['Rule-Output']
 type RefBase = Pick<OwnerReference, 'region' | 'version' | 'mode' | 'reference_usd'>
 export type PriceDraft = Record<string, { mode: OwnerReference['mode']; value?: string | null }>
 export type RuleFields = Partial<Pick<Rule, 'label' | 'sort'>> &
-  Pick<Rule, 'enabled' | 'instruction' | 'interval_minutes' | 'valid_hours'>
+  Pick<Rule, 'instruction' | 'valid_hours'>
 export type RuleDraft = Record<string, RuleFields>
 
 // 比较始终针对打开时的原值。409 重读只提供新的并发版本，不把别人改过的行当作本地改动。
@@ -69,9 +69,9 @@ export function ruleChanges(original: RuleBase[], latest: RuleBase[], draft: Rul
     const patch: Models['Rule-Input'] = { expected_version: version(latest, row.region) }
     if (value.label != null && value.label.trim() !== row.label) patch.label = value.label.trim()
     if (value.sort != null && value.sort !== row.sort) patch.sort = value.sort
-    if (row.enabled !== value.enabled) patch.enabled = value.enabled
+
     if (row.instruction !== value.instruction.trim()) patch.instruction = value.instruction.trim()
-    if (row.interval_minutes !== value.interval_minutes) patch.interval_minutes = value.interval_minutes
+
     if (row.valid_hours !== value.valid_hours) patch.valid_hours = value.valid_hours
     if (Object.keys(patch).length > 1) changes[row.region] = patch
   }

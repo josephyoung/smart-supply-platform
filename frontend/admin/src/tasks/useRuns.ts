@@ -16,7 +16,7 @@ export type Kind = 'fx' | 'market' | 'news'
 type Tracker = { load: () => void; add: (ids: string[]) => void }
 export const pending = (row: Run) => row.state === 'queued' || row.state === 'running'
 
-export function useRuns(kind: Kind, settled: () => void) {
+export function useRuns(settled: () => void) {
   const notify = useRef(settled)
   notify.current = settled
   const tracker = useRef<Tracker>()
@@ -58,9 +58,12 @@ export function useRuns(kind: Kind, settled: () => void) {
             })
             if (session.cancelled) return
             for (const row of result.items) {
-              if (row.kind !== kind && !(kind === 'market' && row.kind === 'fx')) continue
               if (pending(row)) watch.add(row.id)
-              else if (!row.preview && jobs.get(row.id)?.state !== row.state) changed = true
+              else {
+                watch.delete(row.id)
+                if (!row.preview && jobs.has(row.id) && jobs.get(row.id)?.state !== row.state)
+                  changed = true
+              }
               jobs.set(row.id, row)
             }
             if (result.items.length < 100) break
@@ -139,7 +142,7 @@ export function useRuns(kind: Kind, settled: () => void) {
       window.removeEventListener('supply-resume', load)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [kind])
+  }, [])
   const track = ({ job_ids }: Models['Submitted']) => {
     setBatch(job_ids)
     tracker.current?.add(job_ids)
@@ -152,6 +155,6 @@ export function useRuns(kind: Kind, settled: () => void) {
     setLoading(true)
     tracker.current?.load()
   }
-  return { rows, error, loading, batch, track, retry, reload }
+  return { rows, error, loading, batch, track, retry, reload, dismiss: () => setBatch([]) }
 }
 export type Runs = ReturnType<typeof useRuns>

@@ -45,8 +45,17 @@ test('弹窗提交防重复，版本冲突后保持草稿并显式再次确认�
   modal.unmount()
 })
 
-import { usageText } from '../admin/src/tasks/Controls'
-test('实测零用量与缺失计量独立显示', () => {
-  assert.equal(usageText(null), '暂无计量')
-  assert.equal(usageText({ tokens: 0 }), 'tokens 0')
+import { requestScope, type Plan } from '../admin/src/tasks/plans'
+test('未选择、目录加载失败或目标已停用时不可扩大采集范围', () => {
+  const plans = ['a', 'b'].map(
+    (id) => ({ id, kind: 'market', data: { enabled: true, configured: true } }) as Plan,
+  )
+  const models = [{ sku: 'm1' }, { sku: 'm2' }]
+  assert.equal(requestScope('market', plans, models, 'a', undefined), undefined)
+  assert.equal(requestScope('market', plans, [], '*', '*'), undefined)
+  assert.equal(requestScope('market', plans, models, 'bad', 'm1'), undefined)
+  assert.equal(requestScope('market', plans, models, '*', '*')?.count, 4)
+  assert.equal(requestScope('market', plans, models, 'b', 'm2')?.sku, 'm2')
+  plans[1].data.enabled = false
+  assert.equal(requestScope('market', plans, models, 'b', 'm2'), undefined)
 })

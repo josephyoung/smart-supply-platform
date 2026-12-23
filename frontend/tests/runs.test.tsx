@@ -2,7 +2,8 @@ import './dom'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { useRuns } from '../admin/src/tasks/useRuns'
+import { status, resultText } from '../admin/src/tasks/results'
+import { useRuns, canRetry, type Run } from '../admin/src/tasks/useRuns'
 
 test('离页停止，列表恢复任务，跟踪一批的全部 ID，部分失败可重试且预览不发布', async () => {
   let active = 0,
@@ -29,7 +30,7 @@ test('离页停止，列表恢复任务，跟踪一批的全部 ID，部分失�
     return Response.json(row(id, id === 'fail' ? 'failed' : id === 'cancel' ? 'cancelled' : 'done'))
   })
   const tracker = renderHook(() =>
-    useRuns('news', () => {
+    useRuns(() => {
       refreshes++
     }),
   )
@@ -49,9 +50,9 @@ test('离页停止，列表恢复任务，跟踪一批的全部 ID，部分失�
     act(() =>
       tracker.result.current.track({ job_id: 'ok', job_ids: ['ok', 'fail', 'cancel', '3', '4', '5'] }),
     )
-    await waitFor(() => assert.equal(tracker.result.current.rows.length, 8))
+    await waitFor(() => assert.equal(tracker.result.current.rows.length, 9))
     assert.equal(peak <= 4, true)
-    assert.equal(polled.includes('price'), false)
+    assert.equal(polled.includes('price'), true)
     assert.ok(refreshes > afterResume)
     const failed = tracker.result.current.rows.find((r) => r.state === 'failed')!
     await act(async () => tracker.result.current.retry(failed))
@@ -65,7 +66,6 @@ test('离页停止，列表恢复任务，跟踪一批的全部 ID，部分失�
   }
 })
 
-import { canRetry, type Run } from '../admin/src/tasks/useRuns'
 test('仅失败、部分完成或查价与汇率无结果可重试', () => {
   for (const kind of ['market', 'fx', 'news']) {
     const check = (state: string, result: object = {}) => canRetry({ kind, state, result } as Run)
@@ -76,4 +76,30 @@ test('仅失败、部分完成或查价与汇率无结果可重试', () => {
       assert.equal(check(state, { outcome: 'partial' }), false)
     assert.equal(check('done', { status: 'quoted' }), false)
   }
+})
+
+test('部分完成优先于其他状态，摘要按实际新增和遗漏计数', () => {
+  const row: Run = {
+    id: 'news1',
+    model_revision: 1,
+    prompt_version: 1,
+    target: 'test',
+    version: 1,
+    sku: null,
+    created: '2026-12-23T00:00:00Z',
+    started: null,
+    finished: null,
+    attempts: 1,
+    state: 'done',
+    kind: 'news',
+    preview: false,
+    result: { outcome: 'partial', added: 2, omitted_count: 1 },
+  }
+  assert.equal(status(row), '部分完成')
+  assert.equal(resultText(row), '新增 2 条，遗漏 1 条')
+  assert.equal(resultText({ ...row, result: { added: 0 } }), '无新增')
+  assert.equal(
+    status({ ...row, kind: 'market', result: { status: 'missing', outcome: 'partial' } }),
+    '部分完成',
+  )
 })
