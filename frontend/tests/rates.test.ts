@@ -69,6 +69,8 @@ test('按动态区域 ID 处理重排后的版本及名称、排序差量', () =
     interval_minutes: 10,
     valid_hours: 1,
   }
+  const draft = { ...row, enabled: false, interval_minutes: 90 }
+  assert.deepEqual(ruleChanges([row], [row], { TEST5: draft }), {})
   assert.deepEqual(
     ruleChanges(
       [row],

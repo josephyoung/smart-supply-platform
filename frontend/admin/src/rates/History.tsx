@@ -4,7 +4,7 @@ import { beijing, priceRange } from '../../../shared/format'
 import { useResource } from '../../../shared/resource'
 import { consoleApi as api } from '../api'
 import { Dialog, Feedback, Records } from '../ui'
-import { reason } from '../tasks/Tasks'
+import { reason } from '../tasks/results'
 
 export default function History({
   sku,
@@ -29,13 +29,13 @@ export default function History({
     }),
   )
   return (
-    <Dialog title={`采集历史 · ${name || sku} · ${label || region}`} close={close} width={860}>
+    <Dialog title={`报价历史 · ${name || sku} · ${label || region}`} close={close} width={860}>
       <Feedback result={result} />
       {result.data && (
         <Records
           rows={result.data}
           id={(r) => r.id}
-          empty="该区域尚无采集历史"
+          empty="该区域尚无报价历史"
           columns={[
             {
               title: '采集时间（北京）',
@@ -63,7 +63,9 @@ export default function History({
                     {quote ? (
                       <div>
                         {quote.merchant} · {quote.currency} {priceRange(quote.amount, quote.amount_max)}
-                        <div className="quiet">报价　{quote.source_quoted_at || '暂无'}</div>
+                        {quote.source_quoted_at && (
+                          <div className="quiet">报价日 {quote.source_quoted_at}</div>
+                        )}
                       </div>
                     ) : (
                       reason(r.evidence.reason)

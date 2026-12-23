@@ -4,6 +4,7 @@ import { App, Button, ConfigProvider, Result, Spin } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import {
   ApiOutlined,
+  ScheduleOutlined,
   TableOutlined,
   BarChartOutlined,
   ReadOutlined,
@@ -21,11 +22,13 @@ const Products = lazy(() => import('./products/Products'))
 const Rates = lazy(() => import('./rates/Rates'))
 const News = lazy(() => import('./news/News'))
 const Board = lazy(() => import('./board/Board'))
+const CollectionCenter = lazy(() => import('./tasks/CollectionCenter'))
 const pages = {
   products: { label: '商品与报价管理', icon: TableOutlined },
   rates: { label: '汇率与数据源管理', icon: BarChartOutlined },
   news: { label: '资讯管理', icon: ReadOutlined },
   company: { label: '企业看板', icon: BankOutlined },
+  collection: { label: '采集中心', icon: ScheduleOutlined },
 }
 type Menu = keyof typeof pages
 function route(): Menu {
@@ -150,6 +153,7 @@ function Console() {
               )}
               {page === 'news' && <News />}
               {page === 'company' && <Board />}
+              {page === 'collection' && <CollectionCenter sku={sku} />}
             </Suspense>
           )}
         </div>

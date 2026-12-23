@@ -5,8 +5,6 @@ import { useResource } from '../../../shared/resource'
 import { consoleApi as api } from '../api'
 import { useRefresh } from '../hooks'
 import { Feedback, LinkButton, Pager, Records, Status } from '../ui'
-import { Tasks, RunNotice, StartRun } from '../tasks/Tasks'
-import { useRuns } from '../tasks/useRuns'
 import ArticleDialog, { ArticleForm, type Detail } from './ArticleDialog'
 import Categories from './Categories'
 import Sources from './Sources'
@@ -20,7 +18,6 @@ export default function News() {
   const [order, setOrder] = useState<'desc' | 'asc'>('desc')
   const [page, setPage] = useState(1)
   const [detail, setDetail] = useState<Detail | { mode: 'create' }>()
-  const [source, setSource] = useState<string>()
   const categories = useResource('categories', (scope) =>
     api('get', '/admin/news-categories', { scope }),
   )
@@ -42,13 +39,11 @@ export default function News() {
   )
   const rows = categories.data?.items ?? []
   const sourceRows = sources.data?.items ?? []
-  const options = sourceRows.filter((r) => r.enabled).map((r) => ({ label: r.name, value: r.id }))
   const refresh = () => {
     list.reload()
     categories.reload()
     preview.reload()
   }
-  const runs = useRuns('news', refresh)
   useRefresh(refresh, sources.reload)
   useEffect(() => {
     if (
@@ -79,10 +74,8 @@ export default function News() {
           { key: 'list', label: '资讯列表' },
           { key: 'categories', label: '资讯分类' },
           { key: 'sources', label: '资讯来源' },
-          { key: 'tasks', label: '采集任务' },
         ]}
       />
-      {tab !== 'tasks' && <RunNotice runs={runs} open={() => setTab('tasks')} />}
       {tab === 'list' && (
         <>
           <div className="toolbar">
@@ -119,19 +112,12 @@ export default function News() {
               </Button>
             </div>
             <div className="tools">
-              <Button disabled={!options.length} onClick={() => setSource(options[0].value)}>
-                抓取资讯
-              </Button>
               <Button type="primary" onClick={() => setDetail({ mode: 'create' })}>
                 新增资讯
               </Button>
             </div>
           </div>
-          {!options.length && sources.data && (
-            <div className="prompt quiet">暂无可用的抓取来源，仍可手动新增资讯。</div>
-          )}
           {categories.error && <Feedback result={categories} />}
-          {sources.error && <Feedback result={sources} />}
           <Feedback result={list} />
           {list.data && (
             <>
@@ -212,25 +198,8 @@ export default function News() {
       {tab === 'sources' && (
         <>
           <Feedback result={sources} />
-          {sources.data && <Sources rows={sourceRows} start={setSource} refresh={sources.reload} />}
+          {sources.data && <Sources rows={sourceRows} refresh={sources.reload} />}
         </>
-      )}
-      {tab === 'tasks' && (
-        <Tasks
-          reload={sources.reload}
-          runs={runs}
-          targets={Object.fromEntries(sourceRows.map((r) => [r.id, r.name]))}
-        />
-      )}
-      {source && (
-        <StartRun
-          kind="news"
-          preset={source}
-          close={() => setSource(undefined)}
-          runs={runs}
-          options={options}
-          reload={sources.reload}
-        />
       )}
       {detail?.mode === 'create' ? (
         <ArticleForm

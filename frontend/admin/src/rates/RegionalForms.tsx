@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, App, Form, Input, InputNumber, Select, Switch } from 'antd'
+import { Alert, App, Form, Input, InputNumber, Select } from 'antd'
 import { money } from '../../../shared/format'
 import { consoleApi as api } from '../api'
 import { amountRule, Dialog, required, requiredValue } from '../ui'
@@ -109,13 +109,13 @@ export function RuleForm({ rows, done, close }: Actions & { rows: Rule[] }) {
   const { message } = App.useApp()
   return (
     <Dialog<RuleDraft>
-      title="编辑区域抓取规则"
+      title="编辑区域资料"
       close={close}
       width={780}
       initial={Object.fromEntries(original.map((row) => [row.region, row]))}
       submit={async (v) => {
         const changes = ruleChanges(original, latest, v)
-        if (!Object.keys(changes).length) throw new Error('尚未修改抓取规则')
+        if (!Object.keys(changes).length) throw new Error('尚未修改区域资料')
         await api('patch', '/admin/market-rules', { body: { changes } })
         message.success('区域规则已保存')
         done()
@@ -128,7 +128,7 @@ export function RuleForm({ rows, done, close }: Actions & { rows: Rule[] }) {
       }}
     >
       <p className="help">
-        区域改名会隔离旧自动报价，修改指令保留正式价。指令留空表示未配置。启用且配置完整后，定时采集会覆盖所有启用型号。
+        区域改名会隔离旧自动报价，修改指令保留正式价。保存变更会取消相关未结束任务，已启用区域可能在下一轮扫描执行。指令留空表示未配置。启用且配置完整后，定时采集会覆盖所有启用型号。
       </p>
       {original.map((r) => {
         const current = latest.find((v) => v.region === r.region)
@@ -136,9 +136,6 @@ export function RuleForm({ rows, done, close }: Actions & { rows: Rule[] }) {
           <section key={r.region} className="regionEdit">
             <div className="spread">
               <h3>{r.label}</h3>
-              <Form.Item name={[r.region, 'enabled']} valuePropName="checked" noStyle>
-                <Switch aria-label={r.label + '启用'} checkedChildren="启用" unCheckedChildren="停用" />
-              </Form.Item>
             </div>
             {!current ? (
               <Alert type="warning" title="区域已失效，请重新打开" />
@@ -146,7 +143,7 @@ export function RuleForm({ rows, done, close }: Actions & { rows: Rule[] }) {
               latest !== original && (
                 <Alert
                   type="warning"
-                  title={`当前 v${current.version} · ${current.enabled ? '启用' : '停用'} · 每 ${current.interval_minutes} 分钟 · 有效 ${current.valid_hours} 小时`}
+                  title={`当前 v${current.version} · 有效 ${current.valid_hours} 小时`}
                   description={
                     current.label +
                     ' · 排序 ' +
@@ -169,20 +166,10 @@ export function RuleForm({ rows, done, close }: Actions & { rows: Rule[] }) {
                 <InputNumber aria-label={r.label + '排序'} />
               </Form.Item>
             </div>
-            <Form.Item name={[r.region, 'instruction']} label="抓取指令">
-              <Input.TextArea aria-label={r.label + '抓取指令'} maxLength={4000} rows={2} />
+            <Form.Item name={[r.region, 'instruction']} label="采集要求">
+              <Input.TextArea aria-label={r.label + '采集要求'} maxLength={4000} rows={2} />
             </Form.Item>
             <div className="formGrid">
-              <Form.Item
-                name={[r.region, 'interval_minutes']}
-                label="采集间隔（分钟）"
-                rules={[
-                  requiredValue,
-                  { type: 'integer', min: 1, max: 43200, message: '请输入 1 到 43200 的整数' },
-                ]}
-              >
-                <InputNumber />
-              </Form.Item>
               <Form.Item
                 name={[r.region, 'valid_hours']}
                 label="有效期（小时）"
@@ -206,15 +193,16 @@ export function NewRegion({ close, done }: Actions) {
     <Dialog<import('../api').Models['NewRegion']>
       title="新增区域"
       close={close}
-      initial={{ enabled: false, sort: 0, interval_minutes: 360, valid_hours: 48, instruction: '' }}
+      initial={{ sort: 0, valid_hours: 48, instruction: '' }}
       submit={async (v) => {
         await api('post', '/admin/market-rules', {
-          body: { ...v, label: v.label.trim(), instruction: v.instruction?.trim() },
+          body: { ...v, enabled: false, label: v.label.trim(), instruction: v.instruction?.trim() },
         })
         done()
       }}
       recover={done}
     >
+      <p className="help">新增区域默认停用，请到采集中心启用。</p>
       <div className="formGrid">
         <Form.Item
           name="region"
@@ -235,16 +223,6 @@ export function NewRegion({ close, done }: Actions) {
         <Form.Item name="sort" label="排序" rules={[requiredValue, { type: 'integer' }]}>
           <InputNumber />
         </Form.Item>
-        <Form.Item name="enabled" label="启用区域" valuePropName="checked">
-          <Switch />
-        </Form.Item>
-        <Form.Item
-          name="interval_minutes"
-          label="采集间隔（分钟）"
-          rules={[requiredValue, { type: 'integer', min: 1, max: 43200 }]}
-        >
-          <InputNumber />
-        </Form.Item>
         <Form.Item
           name="valid_hours"
           label="有效期（小时）"
@@ -253,7 +231,7 @@ export function NewRegion({ close, done }: Actions) {
           <InputNumber />
         </Form.Item>
       </div>
-      <Form.Item name="instruction" label="抓取指令">
+      <Form.Item name="instruction" label="采集要求">
         <Input.TextArea maxLength={4000} />
       </Form.Item>
     </Dialog>
@@ -287,7 +265,7 @@ export function Archive({ row, close, done }: Actions & { row: Rule }) {
     >
       <p>
         {action}「{row.label}」？
-        {row.archived ? '恢复后请单独设置启用状态。' : '将停止相关任务并隔离旧自动报价，保留采集历史。'}
+        {row.archived ? '恢复后请到采集中心启用。' : '将停止相关任务并隔离旧自动报价，保留采集历史。'}
       </p>
     </Dialog>
   )
