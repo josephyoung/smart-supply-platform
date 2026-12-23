@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>采集中心 · 智能供应链平台 · 交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--canvas:#f5f7fb;--panel:#fff;--ink:#142844;--body:#263b58;--sub:#536783;--line:#e1e7f0;--blue:#2855d5;--light:#eaf0ff;--soft:#f6f8fe;--green:#09775d;--amber:#995800;--red:#bd373b;--r:14px;font:14px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif}
+html{min-height:100%;background:var(--canvas);color:var(--body);font-variant-numeric:tabular-nums}body,h1,h2,h3,p,ul,dl,dd{margin:0}button,input,textarea,select{color:inherit;font:inherit;font-size:14px}button,a,select,summary{cursor:pointer}button,a{text-decoration:none;transition:background .14s,border-color .14s,color .14s}button{border:0;background:none;padding:0}button:disabled{opacity:.46;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #95afff;outline-offset:2px}button:active:not(:disabled){transform:translateY(1px)}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:-.21em}
+
+.tabs a:hover,.text:hover{color:var(--blue)}
+main{padding:26px clamp(24px,3.3vw,62px) 42px}.workspace{max-width:1232px;margin:auto}
+h1,h2,h3,b,strong,th,dt{color:var(--ink)}h1{font-size:28px;line-height:1.4;letter-spacing:-.7px}h2{font-size:17px;line-height:1.5}h3{font-size:15px}
+.row,.head,.toolbar,.left,.right,.between,.btn,.text,.tag,.tabs,.seg,.summary,.footer,.key,.kv,.pairs{display:flex;align-items:center}.row,.between,.head,.toolbar,.summary,.footer{justify-content:space-between}.head{gap:18px;margin-bottom:15px;min-height:45px}.left,.right,.row,.toolbar,.between,.footer,.pairs{gap:12px}.right{justify-content:flex-end}.right,.left,.toolbar,.pairs{flex-wrap:wrap}.left.tight,.right.tight,.tight{gap:7px}
+.sub,small,.minor{color:var(--sub);font-size:13px;font-weight:400}small,.minor{font-size:12px}small,.block{display:block}.sub{line-height:1.65}h1+.sub,h2+.sub,h3+.sub,.target small{margin-top:3px}.nowrap{white-space:nowrap}.fade{color:#687992}.mono{font-variant-numeric:tabular-nums}.value{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.btn,.text{display:inline-flex;justify-content:center;gap:6px;white-space:nowrap;font-weight:550;border-radius:8px;color:var(--blue);min-height:32px}.btn{border:1px solid #cfd9e9;color:#2e4261;background:white;padding:8px 15px;min-height:38px;line-height:1.45}.btn:hover:not(:disabled){border-color:#7c9dfb;background:#f5f8ff;color:var(--blue)}.primary{border-color:var(--blue);background:var(--blue);color:#fff;box-shadow:0 2px 4px #264dcc12}.primary:hover:not(:disabled){background:#173eb5;border-color:#173eb5;color:white}.text{font-size:13px}.text:hover{text-decoration:underline;text-underline-offset:3px;color:#143eaf}.text svg,.btn svg{width:16px;height:16px}.danger,.danger:hover{color:var(--red)}.danger.primary{background:var(--red);border-color:var(--red);color:white}.small{font-size:13px;padding:6px 12px;min-height:33px}
+.tabs{gap:30px;border-bottom:1px solid #dbe3ef;margin-bottom:20px;overflow:auto;scrollbar-width:thin}.tabs a{color:#536685;display:inline-flex;align-items:center;gap:7px;height:49px;padding:0 2px;font-weight:550;font-size:15px;position:relative;white-space:nowrap}.tabs a.active{color:var(--blue);font-weight:700}.tabs .active:after{content:"";height:3px;position:absolute;bottom:0;left:0;right:0;background:var(--blue);border-radius:5px 5px 0 0}
+.card{background:#fff;box-shadow:0 2px 3px #172c5203;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:18px}.pad{padding:21px 24px}
+.summary{padding:18px 23px;gap:16px}.summary .key{gap:15px}.summary .btn{flex:none}.summary .right{gap:10px}
+.iBox{width:44px;height:44px;border-radius:13px;display:inline-flex;align-items:center;justify-content:center;background:#eaf1ff;color:var(--blue);flex:none}.iBox svg{width:24px;height:24px}.iBox.green{color:#087358;background:#e1f7ef}.iBox.orange{color:#a4610b;background:#fff2dc}
+.tag{display:inline-flex;padding:3px 9px;border-radius:6px;gap:6px;font-size:12px;line-height:1.55;font-weight:550;white-space:nowrap;color:#4e627d;background:#eef2f7}
+.tag.ok{color:var(--green);background:#e5f7f0}.tag.warn{color:var(--amber);background:#fff2d9}.tag.err{color:var(--red);background:#ffeded}.tag.blue{color:var(--blue);background:#eaf0ff}.tag.dot:before{content:"";width:6px;height:6px;flex:none;border-radius:100%;background:currentColor}
+.toolbar{padding:17px 22px;min-height:70px}.seg{background:#f1f4f9;border-radius:9px;gap:3px;padding:4px;max-width:100%;overflow:auto;scrollbar-width:thin}.seg button{border-radius:6px;padding:6px 13px;color:#4b607e;white-space:nowrap;font-size:13px;font-weight:500}.seg button:hover{color:var(--blue)}.seg button.active{background:white;color:var(--blue);font-weight:650;box-shadow:0 1px 4px #18377018}.seg span{font-size:12px;margin-left:5px;opacity:.85}
+table{border-spacing:0;border-collapse:collapse;width:100%;text-align:left;line-height:1.45;font-size:14px}th{color:#526580;font-size:13px;white-space:nowrap;font-weight:560;background:#f6f8fc;border-top:1px solid #eef1f7;border-bottom:1px solid var(--line);height:42px}th,td{padding:10px 13px}th:first-child,td:first-child{padding-left:23px}th:last-child,td:last-child{padding-right:23px}td{height:56px;vertical-align:middle;border-bottom:1px solid #eaf0f7;overflow-wrap:anywhere}td .text+ .text{margin-left:15px}tr:last-child td{border-bottom:none}tbody tr:hover{background:#f9fbff}.tbl{overflow:auto}
+th.end,td.end{text-align:right;white-space:nowrap}.target,.inline{display:flex;align-items:center;gap:11px}.target b,td b{font-weight:600}.mini{width:32px;height:32px;border-radius:9px;color:#2356d4;background:#edf3ff;display:inline-flex;align-items:center;justify-content:center;flex:none}.news{color:#087f78;background:#e5f7f4}.fx{color:#6741bb;background:#f1edff}.mini svg{width:17px;height:17px}.units{font-size:12px;color:var(--sub)}
+.summary strong{font-size:16px}.detail{border-top:1px solid var(--line);padding:16px 22px;color:var(--sub);font-size:13px;background:#fafbfd}
+.empty{padding:38px 20px;text-align:center;color:var(--sub)}.tip,.note{display:flex;align-items:flex-start;border-radius:9px;gap:9px;padding:12px 14px;background:#f0f5ff;color:#375688;font-size:13px;line-height:1.75}.tip{background:#fff6e6;color:#8b5616}.tip svg,.note svg{margin-top:2px}.aux{display:flex;gap:6px;align-items:center;color:var(--sub);font-size:13px}.aux svg{width:16px;height:16px}.hr{border-bottom:1px solid var(--line);height:1px;margin:20px 0}
+select,input:not([type=checkbox],[type=radio]),textarea{border:1px solid #ccd6e7;background:#fff;border-radius:8px;padding:8px 11px;min-width:0;max-width:100%;min-height:37px}select{padding-right:12px}input[type=checkbox],input[type=radio]{width:17px;height:17px;accent-color:var(--blue);margin:0;flex:none}textarea{min-height:105px;line-height:1.7;resize:vertical}.find{position:relative}.find input[type=search]{width:190px;padding-left:34px}.find svg{position:absolute;left:11px;top:11px;color:var(--sub);width:16px;height:16px}
+.options{display:flex;gap:9px;flex-wrap:wrap}.options label,.check{display:flex;cursor:pointer;align-items:center;gap:8px;font-weight:500}.options label{flex:1;border:1px solid #d0daea;border-radius:9px;justify-content:center;padding:10px 5px}.options label:has(:checked){border-color:#6c8cea;background:#f1f5ff;color:#234bbe}
+.fields{display:grid;gap:19px}.fields .field{display:grid;gap:7px;font-size:13px;font-weight:600;color:var(--ink);min-width:0}.field input,.field textarea,.field select{width:100%;font-weight:400;color:var(--body)}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:15px}.box{padding:15px 17px;background:var(--soft);border-radius:10px}.box .sub{margin-top:5px}.info{display:grid;gap:16px}.info div{display:grid;grid-template-columns:108px 1fr;gap:16px}.info dt{font-size:13px;font-weight:450;color:var(--sub)}.info dd{overflow-wrap:anywhere;font-size:14px;color:var(--ink)}
+dialog{border:none;background:#fff;color:inherit;padding:0;max-width:100%;height:100dvh;max-height:100dvh;width:476px;margin:0 0 0 auto;box-shadow:-18px 0 80px #162a5220}dialog::backdrop{background:#0f1e3a59}dialog[open]{display:flex;flex-direction:column;animation:open .18s ease-out}@keyframes open{from{opacity:.4;transform:translateX(15px)}}body:has(dialog[open]){overflow:hidden}#sheetForm{display:flex;flex-direction:column;height:100%}.sheetHead{border-bottom:1px solid var(--line);padding:22px 24px}.sheetHead h2{font-size:20px}.close{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;color:#5c6b81;flex:none}.close:hover{background:#eff3fa}#sheetBody{padding:24px;flex:1;overflow:auto;min-height:0}.footer{padding:17px 24px;border-top:1px solid var(--line);justify-content:flex-end;margin-top:auto;flex-wrap:wrap}
+#toast{position:fixed;z-index:10;bottom:27px;left:50%;max-width:min(620px,92vw);padding:12px 20px;transform:translateX(-50%);background:#162c4d;color:white;border-radius:10px;box-shadow:0 5px 22px #10285522;pointer-events:none}#toast:empty{display:none}.clamp{max-width:30em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.balance{max-width:580px}.mutedBox{border:1px dashed #d1dded;border-radius:10px;padding:14px 18px;font-size:13px;color:var(--sub)}
+details>summary{font-weight:520;color:#315587}details>summary:hover{color:var(--blue)}details[open]>summary{margin-bottom:12px}.allHide{display:none!important}
+.heading{flex-wrap:nowrap}.headActions{flex-wrap:nowrap;gap:20px}.headActions .text{color:var(--sub)}.headActions .text:hover{color:var(--blue)}.example{color:#526682;background:#e8edf6;white-space:nowrap;font-size:12px;line-height:1.6;padding:2px 8px;border-radius:6px}.planSwitch{display:inline-flex;gap:8px;min-height:36px;white-space:nowrap;font-weight:550;font-size:13px;align-items:center;color:#5b6a83;border-radius:6px}.planSwitch[aria-checked=true]{color:#087358}.switchTrack{padding:3px;display:block;width:36px;height:21px;border-radius:20px;background:#8895a8;transition:background .16s}.switchTrack:after{content:"";display:block;background:white;width:15px;height:15px;border-radius:50%;box-shadow:0 1px 2px #122c5040}.planSwitch[aria-checked=true] .switchTrack{background:#0c9273}.planSwitch[aria-checked=true] .switchTrack:after{transform:translateX(15px)}.planSwitch:hover .switchTrack{box-shadow:0 0 0 4px #4378df16}.planSwitch[aria-checked=true]:hover .switchTrack{background:#087b61}.planSwitch:focus-visible{outline-offset:4px}@media(max-width:460px){.heading .example{display:none}.headActions .text svg{display:none}.headActions .text{font-size:12px}.headActions{gap:10px}}
+@media (min-width:1550px){td{height:62px}main{padding-top:40px}}
+@media (max-width:1230px){main{padding:24px 23px}.toolbar,.summary,.pad{padding:15px 18px}th,td{padding:10px 9px}th:first-child,td:first-child{padding-left:16px}th:last-child,td:last-child{padding-right:16px}table{font-size:13px}.target{gap:8px}td .text+.text{margin-left:11px}}
+@media(max-width:1040px){.tabs{margin-bottom:15px}.head{margin-bottom:7px}main{padding:19px}.summary .key{gap:12px}}
+@media(max-width:760px){.heading,.headActions{gap:8px}.head{flex-wrap:wrap}main{padding:15px 12px 19px}.head{gap:5px;min-height:42px}.head .text{font-size:12px}h1{font-size:21px;letter-spacing:-.3px}h2{font-size:16px}.head .btn{font-size:13px;padding:7px 11px;min-height:34px}.tabs{gap:22px}.tabs a{font-size:14px;height:43px;padding:0}.summary{flex-wrap:wrap;gap:10px}.summary .key{align-items:flex-start}.summary .right{gap:8px}.iBox{display:none}.summary .sub{font-size:12px}.seg{width:100%;justify-content:space-between}.seg button{font-size:12px;padding:6px 7px}.seg span{margin-left:3px}.toolbar,.summary,.pad{padding:13px 14px}.toolbar{gap:9px;min-height:auto}.toolbar .left,.toolbar .right{gap:8px}.toolbar select,.toolbar input,.toolbar .btn{font-size:13px;min-height:33px}.toolbar .find input[type=search]{width:156px}.card{margin-bottom:12px}.tbl{overflow:visible}table,tbody,tr,td{width:100%;display:block}tr{padding:10px 15px;border-top:1px solid var(--line)}thead{display:none}td,th:first-child,td:first-child,td:last-child{padding:5px 0;border:none;height:auto;text-align:right;display:flex;justify-content:space-between;align-items:center;gap:5px}td:before{content:attr(data-label);color:var(--sub);min-width:max-content;font-size:12px;margin-right:auto}td:first-child{font-size:14px;text-align:left;justify-content:flex-start;margin-bottom:5px}td:first-child:before,td.end.actions:before{display:none}td.end.actions{border-top:1px dashed var(--line);margin-top:6px;justify-content:flex-end;padding-bottom:0}.target{text-align:left}.target small{margin-top:2px}td .text+.text{margin-left:13px}td .clamp{max-width:75%}td .contact{max-width:76%}.detail{padding:12px 14px}.sheetHead,#sheetBody,.footer{padding:17px}.sheetHead h2{font-size:18px}.summary .right{margin-left:auto}.summary .btn.small{font-size:12px}#toast{min-width:260px;font-size:13px}}
+@media(max-width:370px){.tabs{gap:14px}.tabs a{font-size:13px}.seg span{display:none}h1{font-size:19px}.grid2{grid-template-columns:1fr}}
+.planActions{display:inline-flex;align-items:center;gap:17px;white-space:nowrap}.runNow{border:1px solid #2855d5;background:#2855d5;color:#fff;padding:5px 10px;font-size:13px;font-weight:550;min-height:31px;border-radius:7px;gap:4px}.runNow svg{width:13px;height:13px}.btn.runNow:hover:not(:disabled){background:#163fb7;color:#fff;border-color:#163fb7}.runNow:disabled{opacity:1;color:#708198;border-color:#dce3ed;background:#f4f6f9}.planActions .planSwitch{min-width:83px}@media(max-width:1020px){.planActions{gap:10px}.planActions .planSwitch{min-width:78px;gap:6px}.runNow{padding:5px 8px}.planActions .switchTrack{flex:none}}@media(min-width:761px) and (max-width:870px){.planActions{gap:7px}.planActions .planSwitch{min-width:36px}.planSwitch span:last-child{display:none}.runNow{padding:5px 7px}}@media(max-width:760px){.planActions{gap:16px}.runNow{min-height:33px;padding:6px 10px}}@media(max-width:360px){.planActions{gap:8px}.runNow{padding:5px 7px}}@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* 管理端导航 */
+body{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh}
+main{min-width:0}
+.sidebar{display:flex;flex-direction:column;min-width:0;overflow-y:auto;background:#fff;border-right:1px solid #e0e5ee;padding:24px 14px;position:sticky;top:0;height:100dvh;font:14px/1.55 Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.sidebar .brand{display:flex;align-items:center;gap:10px;padding:0 6px 24px;font-weight:720;font-size:15px;color:#18243a;white-space:nowrap}
+.symbol{background:#2549c2;color:white;border-radius:8px;display:grid;place-items:center;width:32px;height:32px;flex:none}
+.sidebar svg{display:block;fill:currentColor;stroke:none;width:17px;height:17px}
+.symbol svg{width:19px;height:19px}
+.sidebar nav :is(a,button){width:100%;min-height:42px;display:flex;align-items:center;gap:10px;text-align:left;padding:9px 11px;margin-bottom:4px;border-radius:8px;color:#546178;font:inherit;font-weight:560;text-decoration:none;transition:background-color .14s;white-space:nowrap}
+.sidebar nav :is(a,button):hover{background:#edf1f7}
+.sidebar nav [aria-current]{color:#2549c2;background:#eaf0ff;font-weight:650}
+@media(max-width:1100px){body{grid-template-columns:208px minmax(0,1fr)}.sidebar{padding-inline:10px}}
+@media(max-width:1000px){
+ body{grid-template-columns:minmax(0,1fr)}
+ .sidebar{position:static;height:auto;padding:12px 14px;border-right:0;border-bottom:1px solid #e0e5ee}
+ .sidebar .brand{padding:0 0 9px}
+ .sidebar nav{display:flex;gap:4px;flex-wrap:wrap}
+ .sidebar nav :is(a,button){width:auto;flex:1 1 auto;margin:0;padding:7px;justify-content:center;min-height:36px}
+ .sidebar nav svg{display:none}
+}
+@media(max-width:600px){
+ .sidebar nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
+ .sidebar nav :is(a,button){font-size:13px;grid-column:span 2;padding:6px 2px}
+ .sidebar nav button:nth-child(-n+2){grid-column:span 3}
+}
+</style></head>
+<body>
+<!-- Ant Design Icons
+MIT LICENSE
+
+Copyright (c) 2018-present Ant UED, https://xtech.antfin.com/
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-->
+<aside class="sidebar">
+  <div class="brand"><span class="symbol"><svg aria-hidden="true" viewBox="64 64 896 896" focusable="false"><path d="M917.7 148.8l-42.4-42.4c-1.6-1.6-3.6-2.3-5.7-2.3s-4.1.8-5.7 2.3l-76.1 76.1a199.27 199.27 0 00-112.1-34.3c-51.2 0-102.4 19.5-141.5 58.6L432.3 308.7a8.03 8.03 0 000 11.3L704 591.7c1.6 1.6 3.6 2.3 5.7 2.3 2 0 4.1-.8 5.7-2.3l101.9-101.9c68.9-69 77-175.7 24.3-253.5l76.1-76.1c3.1-3.2 3.1-8.3 0-11.4zM769.1 441.7l-59.4 59.4-186.8-186.8 59.4-59.4c24.9-24.9 58.1-38.7 93.4-38.7 35.3 0 68.4 13.7 93.4 38.7 24.9 24.9 38.7 58.1 38.7 93.4 0 35.3-13.8 68.4-38.7 93.4zm-190.2 105a8.03 8.03 0 00-11.3 0L501 613.3 410.7 523l66.7-66.7c3.1-3.1 3.1-8.2 0-11.3L441 408.6a8.03 8.03 0 00-11.3 0L363 475.3l-43-43a7.85 7.85 0 00-5.7-2.3c-2 0-4.1.8-5.7 2.3L206.8 534.2c-68.9 69-77 175.7-24.3 253.5l-76.1 76.1a8.03 8.03 0 000 11.3l42.4 42.4c1.6 1.6 3.6 2.3 5.7 2.3s4.1-.8 5.7-2.3l76.1-76.1c33.7 22.9 72.9 34.3 112.1 34.3 51.2 0 102.4-19.5 141.5-58.6l101.9-101.9c3.1-3.1 3.1-8.2 0-11.3l-43-43 66.7-66.7c3.1-3.1 3.1-8.2 0-11.3l-36.6-36.2zM441.7 769.1a131.32 131.32 0 01-93.4 38.7c-35.3 0-68.4-13.7-93.4-38.7a131.32 131.32 0 01-38.7-93.4c0-35.3 13.7-68.4 38.7-93.4l59.4-59.4 186.8 186.8-59.4 59.4z"/></svg></span>智能供应链平台</div>
+  <nav aria-label="管理导航">
+    <button type="button" data-a="originalMenu" title="商品与报价管理 · 原管理端入口"><svg aria-hidden="true" viewBox="64 64 896 896" focusable="false"><path d="M928 160H96c-17.7 0-32 14.3-32 32v640c0 17.7 14.3 32 32 32h832c17.7 0 32-14.3 32-32V192c0-17.7-14.3-32-32-32zm-40 208H676V232h212v136zm0 224H676V432h212v160zM412 432h200v160H412V432zm200-64H412V232h200v136zm-476 64h212v160H136V432zm0-200h212v136H136V232zm0 424h212v136H136V656zm276 0h200v136H412V656zm476 136H676V656h212v136z"/></svg>商品与报价管理</button>
+    <button type="button" data-a="originalMenu" title="汇率与数据源管理 · 原管理端入口"><svg aria-hidden="true" viewBox="64 64 896 896" focusable="false"><path d="M888 792H200V168c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v688c0 4.4 3.6 8 8 8h752c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm-600-80h56c4.4 0 8-3.6 8-8V560c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v144c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V384c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v320c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V462c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v242c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V304c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v400c0 4.4 3.6 8 8 8z"/></svg>汇率与数据源管理</button>
+    <button type="button" data-a="originalMenu" title="资讯管理 · 原管理端入口"><svg aria-hidden="true" viewBox="64 64 896 896" focusable="false"><path d="M928 161H699.2c-49.1 0-97.1 14.1-138.4 40.7L512 233l-48.8-31.3A255.2 255.2 0 00324.8 161H96c-17.7 0-32 14.3-32 32v568c0 17.7 14.3 32 32 32h228.8c49.1 0 97.1 14.1 138.4 40.7l44.4 28.6c1.3.8 2.8 1.3 4.3 1.3s3-.4 4.3-1.3l44.4-28.6C602 807.1 650.1 793 699.2 793H928c17.7 0 32-14.3 32-32V193c0-17.7-14.3-32-32-32zM324.8 721H136V233h188.8c35.4 0 69.8 10.1 99.5 29.2l48.8 31.3 6.9 4.5v462c-47.6-25.6-100.8-39-155.2-39zm563.2 0H699.2c-54.4 0-107.6 13.4-155.2 39V298l6.9-4.5 48.8-31.3c29.7-19.1 64.1-29.2 99.5-29.2H888v488zM396.9 361H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm223.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c0-4.1-3.2-7.5-7.1-7.5H627.1c-3.9 0-7.1 3.4-7.1 7.5zM396.9 501H211.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5zm416 0H627.1c-3.9 0-7.1 3.4-7.1 7.5v45c0 4.1 3.2 7.5 7.1 7.5h185.7c3.9 0 7.1-3.4 7.1-7.5v-45c.1-4.1-3.1-7.5-7-7.5z"/></svg>资讯管理</button>
+    <button type="button" data-a="originalMenu" title="企业看板 · 原管理端入口"><svg aria-hidden="true" viewBox="64 64 896 896" focusable="false"><path d="M894 462c30.9 0 43.8-39.7 18.7-58L530.8 126.2a31.81 31.81 0 00-37.6 0L111.3 404c-25.1 18.2-12.2 58 18.8 58H192v374h-72c-4.4 0-8 3.6-8 8v52c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-52c0-4.4-3.6-8-8-8h-72V462h62zM512 196.7l271.1 197.2H240.9L512 196.7zM264 462h117v374H264V462zm189 0h117v374H453V462zm307 374H642V462h118v374z"/></svg>企业看板</button>
+    <a href="#plans" aria-current="page"><svg aria-hidden="true" viewBox="64 64 896 896" focusable="false"><path d="M928 224H768v-56c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v56H548v-56c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v56H328v-56c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v56H96c-17.7 0-32 14.3-32 32v576c0 17.7 14.3 32 32 32h832c17.7 0 32-14.3 32-32V256c0-17.7-14.3-32-32-32zm-40 568H136V296h120v56c0 4.4 3.6 8 8 8h56c4.4 0 8-3.6 8-8v-56h148v56c0 4.4 3.6 8 8 8h56c4.4 0 8-3.6 8-8v-56h148v56c0 4.4 3.6 8 8 8h56c4.4 0 8-3.6 8-8v-56h120v496zM416 496H232c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8h184c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8zm0 136H232c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8h184c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8zm308.2-177.4L620.6 598.3l-52.8-73.1c-3-4.2-7.8-6.6-12.9-6.6H500c-6.5 0-10.3 7.4-6.5 12.7l114.1 158.2a15.9 15.9 0 0025.8 0l165-228.7c3.8-5.3 0-12.7-6.5-12.7H737c-5-.1-9.8 2.4-12.8 6.5z"/></svg>采集中心</a>
+  </nav>
+</aside>
+<main><div class="workspace"><div id="app"></div></div></main>
+<dialog id="sheet" aria-labelledby="sheetTitle"><form id="sheetForm"><div class="row sheetHead"><h2 id="sheetTitle"></h2><button type="button" class="close" data-a="close" id="close" aria-label="关闭"></button></div><div id="sheetBody"></div><div id="foot" class="footer"></div></form></dialog>
+<div role="status" aria-live="polite" id="toast"></div>
+<script>
+'use strict';
+
+const $=id=>document.getElementById(id);
+const shapes={
+ news:'<path d="M4 19a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V6H8v13a2 2 0 0 1-4 0V9h4m3 1h7m-7 4h7m-7 3h4M8 6V3h10v3"/>',
+ fx:'<path d="M3 7h16l-4-4M21 17H5l4 4M19 7l-4 4M5 17l4-4"/>',
+ market:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+ time:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+ play:'<path d="M6 4v16l13-8Z" style="fill:currentColor;stroke-width:1.1"/>',
+ redo:'<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>',
+ close:'<path d="M6 6l12 12M18 6 6 18"/>',next:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+ help:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
+ search:'<circle cx="10.5" cy="10.5" r="6.7"/><path d="m16 16 5 5"/>',
+ watch:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 2v5m10-5v5M3 10h18M8 14h3m3 0h2"/>',
+};
+const ic=name=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+(shapes[name]||'')+'</svg>';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const txt=(t,a,id='',cls='')=>'<button type="button" class="text '+cls+'" data-a="'+a+'" data-id="'+esc(id)+'">'+t+'</button>';
+const btn=(t,a,id='',cls='',i='')=>'<button type="button" class="btn '+cls+'" data-a="'+a+'" data-id="'+esc(id)+'">'+(i?ic(i):'')+t+'</button>';
+const sub=t=>'<div class="sub">'+t+'</div>';
+const tag=(t,k='',dot=false)=>'<span class="tag '+k+(dot?' dot':'')+'">'+t+'</span>';
+const note=(t,w=false)=>'<div class="'+(w?'tip':'note')+'">'+ic('help')+'<div>'+t+'</div></div>';
+const info=fields=>'<dl class="info">'+fields.map(([name,value])=>'<div><dt>'+name+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>';
+function opt(opts,v){return opts.map(o=>{const [k,label]=Array.isArray(o)?o:[o,o];return '<option value="'+esc(k)+'"'+(k===v?' selected':'')+'>'+esc(label)+'</option>'}).join('')}
+const pick=(id,title,opts,v)=>'<select id="'+id+'" name="'+id+'" aria-label="'+title+'">'+opt(opts,v)+'</select>';
+const field=(label,content,hint='')=>'<label class="field">'+label+content+(hint?'<small>'+hint+'</small>':'')+'</label>';
+const input=(name,v='',type='text',attrs='required')=>'<input type="'+type+'" name="'+name+'" value="'+esc(v)+'" '+attrs+'>';
+const area=(name,v='',required=true)=>'<textarea name="'+name+'" rows="4" '+(required?'required':'')+'>'+esc(v)+'</textarea>';
+const wrap=(t,cls='')=>'<section class="card '+cls+'">'+t+'</section>';
+const tool=(l,r='')=>'<div class="toolbar"><div class="left">'+l+'</div><div class="right">'+r+'</div></div>';
+function table(cols,rows,empty='暂无符合条件的记录',ends=[]){
+ if(!rows.length)return '<div class="empty">'+empty+'</div>';
+ const name=(i,c)=>ends.includes(i)?'end':(c==='操作'?'end actions':'');
+ return '<div class="tbl"><table><thead><tr>'+cols.map((c,i)=>'<th scope="col" class="'+name(i,c)+'">'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((v,i)=>'<td data-label="'+cols[i]+'" class="'+name(i,cols[i])+'">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+const target=(kind,n,h='')=>'<div class="target"><span class="mini '+kind+'">'+ic(kind)+'</span><div><b>'+esc(n)+'</b>'+(h?'<small>'+esc(h)+'</small>':'')+'</div></div>';
+const mods={fx:'汇率',market:'全球参考价',news:'资讯'};
+const pages=[['plans','定时计划'],['runs','执行记录']];
+const tabs=group=>'<div class="tabs" aria-label="子页面">'+group.map(([k,n])=>'<a href="#'+k+'" '+(page===k?'class="active" aria-current="page"':'')+'>'+n+'</a>').join('')+'</div>';
+const initPlans=[
+ {id:'fx',kind:'fx',name:'美元兑人民币',time:'09:15',retry:15,tries:3,due:'12-24 09:15'},
+ ...[['cn','中国大陆','中国大陆'],['na','北美','北美'],['eu','欧洲','欧洲（含英国）'],['ap','亚太（不含中国大陆）','亚太（不含中国大陆）']].map(([id,name,loc],i)=>({id,kind:'market',name,order:(i+1)*10,valid:6,instruction:'查'+loc+'市场的公开标价。',interval:360,due:'12-23 15:32'})),
+ ...[['customs','海关总署公告','跟踪进口申报、货运、报关企业及电子设备的官方通关与关税政策。'],['infra','算力基础设施官方动态','跟踪全球 AI 算力、AI 工厂、超算和数据中心的建设与部署进展。'],['nv','NVIDIA 官方新闻','跟踪 NVIDIA 官方发布的 GPU、加速卡、服务器、互联及软件平台动态。'],['trade','中美经贸官方发布','跟踪中美双方直接相关的贸易磋商、关税和出口管制的官方发布。']].map(([id,name,instruction])=>({id,kind:'news',name,instruction,type:'搜索',interval:120,back:30,due:'12-23 13:47'}))
+].map(p=>({on:true,...p}));
+const initRuns=[
+ ['trade','中美经贸官方发布','11:47','部分完成','新增 2 条，遗漏 1 条','采集未全部完成，已取得的 2 条保留。可查看详情后按当前配置重试。'],
+ ['nv','NVIDIA 官方新闻','11:47','部分完成','新增 6 条','已新增 6 条。该次任务仍有未完成环节，遗漏数为 0 也按返回的部分完成展示。'],
+ ['infra','算力基础设施官方动态','11:47','部分完成','新增 7 条','保留本次已取得的内容。'],
+ ['customs','海关总署公告','11:47','已完成','新增 1 条，排除 1 条','新增 1 条，重复 0 条，遗漏 0 条，排除 1 条。'],
+ ['fx','交叉汇率 · INR','09:47','已完成','已采用 INR 汇率','交叉汇率补查独立记录。'],
+ ['na','L4 · 北美','09:47','已完成','USD 4,943.84','查询结果按原币展示。实际采用金额以业务页为准。'],
+ ['na','RTX 6000 Ada · 北美','09:47','已完成','USD 4,300.00','管理端保留报价时间与来源。'],
+ ['na','A100 SXM · 北美','09:47','已完成','USD 14,999.00','已取得报价。'],
+ ['cn','H100 SXM · 中国大陆','09:47','已完成','CNY 235,000.00','来源未标明报价日，只显示采集和到期时间。'],
+ ['na','H100 SXM · 北美','09:47','已完成','USD 39,950.00','已取得报价。'],
+ ['eu','H100 SXM · 欧洲','09:47','已完成','EUR 14,436.58','已取得报价。'],
+ ['ap','H100 SXM · 亚太（不含中国大陆）','09:47','已完成','INR 2,808,400.00','已取得报价。'],
+ ['fx','美元兑人民币','09:45','已完成','6.7081 · 已采用','示例日 12 月 23 日，采用时间 09:48。'],
+ ['cn','L4 · 中国大陆','07:00','未找到新价','本次未更新','未取得新报价。如有上次有效报价，仍保留原时间和金额。'],
+ ['nv','NVIDIA 官方新闻','06:00','失败','采集请求超时','此次采集超时，请稍后重试。'],
+ ['infra','算力基础设施官方动态','05:50','已取消','来源配置已变更','请使用最新配置重新发起任务。']
+].map(([id,name,time,status,result,detail],idx)=>({id,name,time,status,result,detail,kind:initPlans.find(p=>p.id===id).kind,key:'example'+idx,preview:false}));
+const models=['H100 SXM','L4','RTX 6000 Ada','A100 SXM'];
+let s,page,tm,submitFn,rVersion=0;
+function init(){
+ s={plans:structuredClone(initPlans),runs:structuredClone(initRuns),auto:true,filter:'all',rFilter:'all',status:'全部状态',q:'',scope:'',batch:[],onlyBatch:false,sku:models[0]};
+}
+const plan=id=>s.plans.find(p=>p.id===id);
+const active=()=>s.plans.filter(p=>!p.archived);
+const ready=p=>p&&p.on&&!p.archived&&(p.kind!=='market'||!!p.instruction.trim());
+function notice(msg){$('toast').textContent=msg;clearTimeout(tm);tm=setTimeout(()=>$('toast').textContent='',3700)}
+function hashPage(){const key=location.hash.slice(1);return pages.some(([k])=>k===key)?key:'plans'}
+function go(k){if(location.hash!=='#'+k)location.hash=k;else{draw();window.scrollTo(0,0)}}
+function draw(){
+ page=hashPage();
+ const heading='<div class="left heading"><h1>采集中心</h1><span class="example">离线示例</span></div>';
+ const actions='<div class="right headActions">'+txt(ic('redo')+' 重置示例','reset')+'</div>';
+ $('app').innerHTML='<div class="head">'+heading+actions+'</div>'+tabs(pages)+(page==='runs'?runsUI():plansUI());
+ document.title=pages.find(([k])=>k===page)[1]+' · 采集中心 · 离线原型';
+}
+function seg(action,current,rows){
+ const groups={all:'全部',...mods};
+
+ return '<div class="seg" aria-label="按采集类型筛选">'+Object.entries(groups).map(([k,v])=>'<button type="button" data-a="'+action+'" data-id="'+k+'" class="'+(current===k?'active':'')+'" aria-pressed="'+(current===k)+'">'+v+(rows?'<span>'+rows.filter(p=>byKind(p,k)).length+'</span>':'')+'</button>').join('')+'</div>';
+}
+const byKind=(p,k)=>k==='all'||p.kind===k;
+const cycle=p=>p.kind==='fx'?'每天 '+p.time:'每 '+(p.interval%60===0?p.interval/60+' 小时':p.interval+' 分钟');
+const targetScope=p=>p.kind==='fx'?'当日 USD/CNY':p.kind==='market'?'全部启用型号':p.type+'来源';
+function planSwitch(p){
+ const label=p.name+(p.kind==='fx'?'每日定时':'采集');
+ const hint=p.kind==='fx'?'只控制每日定时，仍可手动采集汇率':'停用会同时关闭本目标的定时和手动采集';
+ return '<button type="button" class="planSwitch" role="switch" aria-checked="'+p.on+'" aria-label="'+esc(label)+'" title="'+hint+'" data-a="toggle" data-id="'+esc(p.id)+'"><span class="switchTrack" aria-hidden="true"></span><span>'+(p.on?'已启用':'已停用')+'</span></button>';
+}
+function planActions(p){
+ const available=p.kind==='fx'||ready(p);
+ const hint=available?'立即采集 · '+p.name:'请先启用'+p.name+'采集';
+ return '<div class="planActions">'+planSwitch(p)+'<button class="btn runNow" type="button" data-a="run" data-id="'+esc(p.id)+'" aria-label="立即采集 · '+esc(p.name)+'" title="'+esc(hint)+'"'+(available?'':' disabled')+'>'+ic('play')+'立即采集</button></div>';
+}
+function plansUI(){
+ const all=active();
+ const mast=wrap('<div class="key"><div class="iBox '+(s.auto?'':'orange')+'">'+ic('time')+'</div><div><div class="left tight"><strong>全局定时</strong>'+tag(s.auto?'已开启':'已暂停',s.auto?'ok':'warn',true)+'</div>'+sub(s.auto?'暂停全局定时后，手动采集和已入队任务仍可继续。':'自动扫描已暂停，单项配置已保留。手动采集和已入队任务仍可继续。')+'</div></div>'+btn(s.auto?'暂停全部定时':'恢复全部定时','auto','','small'),'summary');
+ const items=all.filter(p=>byKind(p,s.filter));
+ const list=items.map(p=>{
+  const status=p.on;
+  const flag=p.kind==='market'&&p.interval>p.valid*60;
+  return [target(p.kind,p.name),targetScope(p),cycle(p)+(flag?'<small style="color:var(--amber)">间隔超过有效期</small>':''),status?'<span class="nowrap">'+(s.auto?esc(p.due):'全局已暂停')+'</span>':'<span class="fade">—</span>',planActions(p),txt('编辑计划','plan',p.id)+txt('记录','records',p.id)];
+ });
+ return mast+wrap(tool(seg('filter',s.filter,all),'<span class="aux">'+ic('watch')+'北京时间</span>')+table(['采集目标','覆盖范围','采集频率','下次到期','启用状态','操作'],list,'当前没有匹配的定时计划。'))+
+ '<div class="sub">汇率开关只控制每日定时。区域和资讯来源的开关同时控制定时与手动采集。</div>';
+}
+
+const canRetry=r=>['部分完成','失败','未找到新价','未取得汇率'].includes(r.status);
+const prettyState=r=>tag(r.status,({'已完成':'ok','失败':'err','部分完成':'warn','执行中':'blue','排队中':'blue','待复核':'warn'}[r.status]||''),true);
+function runTable(){
+ const matches=s.runs.filter(r=>(!s.onlyBatch||s.batch.includes(r.key))&&byKind(r,s.rFilter)&&(!s.scope||s.scope===r.id)&&(s.status==='全部状态'||r.status===s.status)&&(!s.q||r.name.toLowerCase().includes(s.q.trim().toLowerCase())));
+ return table(['任务目标','提交时间（北京）','状态','结果摘要','操作'],matches.map(r=>[target(r.kind,r.name,mods[r.kind]+' · '+(r.preview?'预览':'正式')), '12-23 '+r.time,prettyState(r),esc(r.result),txt('详情','detail',r.key)+(canRetry(r)?txt('重试','retry',r.key):'')]),'已加载的记录中没有匹配项。可重置筛选查看其他任务。');
+}
+function runsUI(){
+ const opts=['全部状态',...new Set(s.runs.map(r=>r.status))];
+ const toolbar=tool(seg('rfilter',s.rFilter),'<label class="find">'+ic('search')+'<input type="search" id="find" placeholder="查找任务目标" aria-label="查找任务目标" value="'+esc(s.q)+'"></label>'+pick('status','筛选任务状态',opts,s.status)+txt('重置','clear'));
+ const scoped=s.scope?'<div class="detail row">仅看目标　'+esc(plan(s.scope)?.name||s.scope)+txt('取消限定','clear')+'</div>':'';
+ const batch=s.batch.length?s.runs.filter(r=>s.batch.includes(r.key)):[];
+ let banner='';
+ if(batch.length){
+ const n=batch.filter(r=>!['排队中','执行中'].includes(r.status)).length;
+ const upcoming=batch.some(r=>r.virtual&&['排队中','执行中'].includes(r.status));
+ banner=wrap('<div class="key"><span class="iBox">'+ic('auto')+'</span><div><h2>本次'+(batch[0].preview?'预览':'提交')+'　已结束 '+n+' / '+batch.length+'</h2>'+sub(upcoming?'离线演示可推进状态，不会实际调用采集服务。':batch[0].preview?'预览结束，未修改业务数据。':'示例已结束。正式数据请以业务页面为准。')+'</div></div><div class="right">'+txt(s.onlyBatch?'显示全部记录':'只看本次','batch')+(upcoming?btn('模拟下一步','advance','','small'):txt('收起','dismiss'))+'</div>','summary');
+ }
+ return banner+wrap(toolbar+scoped+'<div id="runTable">'+runTable()+'</div><div class="detail row"><span>筛选范围为已加载的示例记录。每行对应一个任务。</span>'+txt(ic('redo')+' 刷新记录','refresh')+'</div>');
+}
+function closeSheet(){if($('sheet').open)$('sheet').close();submitFn=null}
+function openSheet(title,body,ok='',fn=null,extra=''){
+ const sheet=$('sheet');$('sheetBody').onchange=null;
+ clearTimeout(tm);$('toast').textContent='';$('sheetTitle').textContent=title;$('sheetBody').innerHTML='<div class="fields">'+body+'</div>';
+ $('sheetBody').scrollTop=0;
+ $('foot').innerHTML=extra+btn(ok?'取消':'关闭','close')+(ok?'<button type="submit" id="submit" class="btn primary">'+ok+'</button>':'');
+ submitFn=fn;
+ if(!sheet.open)sheet.showModal();
+ $('close').focus();
+}
+$('sheetForm').addEventListener('submit',e=>{e.preventDefault();if(submitFn)submitFn(Object.fromEntries(new FormData(e.currentTarget)))});
+const done=msg=>{closeSheet();draw();if(msg)notice(msg)};
+const warnSave='保存有变更的配置会取消相关的未结束任务。目标和全局定时都开启时，下一轮扫描可能立即采集。';
+
+function bump(p){
+ if(!p)return;
+ p.due=!p.on?'—':p.kind==='fx'?(p.time>'12:00'?'12-23 ':'12-24 ')+p.time:'已到期';
+ s.runs.filter(r=>r.id===p.id&&['排队中','执行中'].includes(r.status)).forEach(r=>{r.status='已取消';r.result='配置已变更';r.detail='此前未完成的任务已经取消。'});
+}
+function togglePlan(id){
+ const p=plan(id);
+ if(!p)return;
+ const wasActive=s.runs.some(r=>r.id===p.id&&['排队中','执行中'].includes(r.status));
+ p.on=!p.on;bump(p);draw();
+ const control=Array.from(document.querySelectorAll('[data-a="toggle"]')).find(el=>el.dataset.id===p.id);
+ control?.focus({preventScroll:true});
+ const effect=wasActive?'，相关未结束任务已取消':p.on&&!s.auto?'，全局定时仍暂停':!p.on&&p.kind==='fx'?'，仍可手动采集':'';
+ notice(p.name+(p.on?'已启用':'已停用')+effect);
+}
+function autoSheet(){
+ const on=s.auto;
+ openSheet(on?'暂停全部定时':'恢复全部定时',info([['影响范围','每日汇率、全部区域和资讯来源'],['单项配置','原有设置均保留'],['手动采集','符合条件的目标仍可手动采集'],['在途任务','队列和执行中的任务继续处理']])+note(on?'暂停后不再自动扫描新到期的目标。手动采集需要的汇率补查仍可执行。':'恢复后，已到期且启用的目标可能在下一轮扫描中执行。',true),on?'确认暂停':'确认恢复',()=>{s.auto=!on;done(on?'已暂停全局定时，单项配置已保留':'已恢复全局定时')});
+}
+function planSheet(id){
+ const p=plan(id),fx=p.kind==='fx',market=p.kind==='market';
+ const title=fx?'每日汇率计划':market?'区域采集计划':'资讯采集计划';
+ const editing=fx?field('每日时间（北京）',input('time',p.time,'time'))+'<div class="grid2">'+field('重试间隔（分钟）',input('retry',p.retry,'number','required min="1" max="240"'))+field('最多重试次数',input('tries',p.tries,'number','required min="0"'))+'</div>':field('采集间隔（分钟）',input('interval',p.interval,'number','required min="1" max="43200"'),market?'按区域覆盖所有启用型号，包括以后新增的型号。':'这里只修改采集频率。');
+ const facts=fx?'':info([[market?'报价有效期':'首次回溯',market?p.valid+' 小时':p.back+' 天']]);
+ openSheet(title,target(p.kind,p.name,targetScope(p))+editing+(market?'<div id="gap"></div>':'')+facts+note(fx?'修改汇率计划可能取消该计划未完成的任务。':warnSave,true),'保存计划',data=>{
+ const patch=fx?{time:data.time,retry:+data.retry,tries:+data.tries}:{interval:+data.interval};
+ if(!Object.keys(patch).some(k=>p[k]!==patch[k]))return done('计划未变更');
+ Object.assign(p,patch);bump(p);
+ done('计划已保存，启用状态未变');
+ });
+ if(market){const el=$('sheetForm').elements.interval;const show=()=>{const flag=Number(el.value)>p.valid*60;$('gap').hidden=!flag;$('gap').innerHTML=flag?note('间隔超过有效期，价格可能在下次采集前过期。仍可保存。',true):''};el.oninput=show;show()}
+}
+function setRecords(id){
+ s.onlyBatch=false;s.scope=id||'';s.q='';s.status='全部状态';s.rFilter=id?plan(id).kind:'all';
+}
+function showDetail(key){
+ const r=s.runs.find(r=>r.key===key);
+ const content=target(r.kind,r.name,mods[r.kind]+' · '+(r.preview?'预览':'正式'))+info([['提交时间','2026-12-23 '+r.time+'（北京）'],['任务状态',prettyState(r)],['结果',esc(r.result)],['说明',esc(r.detail)],...(r.back?[['本次回溯',r.back+' 天']]:[]),...(r.temp?[['临时指令',esc(r.temp)]]:[])])+
+ (r.preview?note('预览结果未发布。'):'')+(canRetry(r)?txt('重试该任务 '+ic('next'),'retry',key):'');
+ openSheet('任务详情',content);
+}
+function launch(r){
+ const batch=r.map(x=>({key:'local'+(++rVersion),time:'12:00',preview:false,virtual:true,detail:'此处演示任务流转，不产生真实采集请求。',status:'排队中',result:'等待采集服务处理',...x}));
+ s.runs.unshift(...batch);setRecords('');s.batch=batch.map(x=>x.key);s.onlyBatch=true;closeSheet();go('runs');notice('已模拟提交 '+batch.length+' 项，未连接真实服务');
+}
+function retrySheet(key){
+ const r=s.runs.find(r=>r.key===key);
+ if(!canRetry(r))return;
+ const p=plan(r.id);const can=p&&(p.kind==='fx'||ready(p));
+ openSheet('重试采集任务',target(r.kind,r.name,r.preview?'仅预览':'正式采集')+note(can?'使用当前配置重新执行。沿用原任务的预览模式、临时指令与单次回溯设置，可能重新查询完整目标。':'此目标已停用，请先在定时计划列表中启用。',true),can?'确认重试':'',()=>launch([{id:r.id,kind:r.kind,name:r.name,sku:r.sku,preview:r.preview,back:r.back,temp:r.temp}]));
+}
+function advance(){
+ s.runs.filter(r=>s.batch.includes(r.key)).forEach(r=>{
+ if(r.status==='排队中'){r.status='执行中';r.result='正在查询来源';return}
+ if(r.status!=='执行中')return;
+ if(r.preview){r.status='已完成';r.result='已生成示例预览，未发布';r.detail='预览模式仅显示候选结果。本示意不生成真实查询内容。';return}
+ r.status='已完成';r.result=r.kind==='fx'?'示例汇率未变':r.kind==='news'?'无新增':'任务结束，查看参考价';r.detail='示例流程已结束。实际报价、汇率、资讯是否采用以业务数据接口为准。';
+ });
+ draw();
+}
+function runSheet(id){
+ const item=plan(id);
+ if(!item||(item.kind!=='fx'&&!ready(item)))return;
+ const kind=item.kind;
+ openSheet('立即采集',field('采集类型',pick('kind','采集类型',Object.entries(mods),kind))+'<div id="scopeForm" class="fields"></div><div><b>运行方式</b><div class="options" style="margin-top:8px"><label><input type="radio" name="mode" value="save" checked>正式采集</label><label><input type="radio" name="mode" value="preview">仅预览</label></div></div><div id="temporary" hidden>'+field('本次临时指令（可选）',area('temp','',false),'仅预览时生效，留空使用当前模块指令。')+'</div><div id="impact"></div>'+sub('本页为离线示例，不会发起真实采集。'),'确认正式采集',data=>{
+ const group=calc();
+ if(!group.length)return;
+ launch(group.map(x=>({...x,preview:data.mode==='preview',temp:data.mode==='preview'?data.temp?.trim():'',back:data.kind==='news'&&data.days?+data.days:null})));
+ });
+ const form=$('sheetForm');
+ function calc(){
+ const k=$('kind').value;
+ if(k==='fx')return [{id:'fx',name:'美元兑人民币',kind:k}];
+ const parts=active().filter(p=>p.kind===k&&ready(p)&&($('choice')?.value==='*'||$('choice')?.value===p.id));
+ if(k==='news')return parts.map(p=>({id:p.id,name:p.name,kind:k}));
+ const selected=$('product')?.value;
+ const products=selected==='*'?models:selected?[selected]:[];
+ return products.flatMap(name=>parts.map(p=>({id:p.id,name:name+' · '+p.name,sku:name,kind:k})));
+ }
+ function impact(){
+ const n=calc().length,preview=form.elements.mode.value==='preview';
+ $('temporary').hidden=!preview;
+ $('submit').disabled=!n;$('submit').textContent=preview?'开始预览':'确认正式采集';
+ $('impact').innerHTML=n?note('本次涉及 <b>'+n+' 项</b>。'+(preview?'仅预览查询结果，不写入正式数据。':'将按当前规则保存结果，不修改计划。')):note('请先选择可用的采集目标。',true);
+ }
+ function showFields(){
+ const k=$('kind').value;
+ const available=active().filter(p=>p.kind===k&&ready(p));
+ const label=k==='market'?'区域':'资讯来源';
+ const choices=[['','请选择'+label],...available.map(p=>[p.id,p.name])];
+ if(available.length>1)choices.push(['*',k==='market'?'全部可采集区域':'全部已启用来源']);
+ $('scopeForm').innerHTML=k==='fx'?'<div class="box"><b>当日美元兑人民币</b>'+sub('2026-12-23（北京）')+'</div>':
+ (k==='market'?field('商品型号',pick('product','商品型号',[...models,['*','全部示例型号']],s.sku)):'')+
+ (available.length?field(label,pick('choice',label,choices,available.find(p=>p.id===id)?.id||''),'仅列出已启用且配置完整的目标。'):note('没有可采集的目标，请先在定时计划列表启用对应目标。',true))+
+ (k==='news'?field('本次重新回溯（天，可选）',input('days','','number','min="1" max="3650" placeholder="留空由系统按正常进度采集"'),'仅影响本次任务。'):'');
+ impact();
+ }
+ $('kind').onchange=showFields;
+ $('sheetBody').onchange=impact;showFields();
+}
+
+document.addEventListener('click',e=>{
+ const node=e.target.closest('[data-a]');if(!node)return;
+ const a=node.dataset.a,id=node.dataset.id??'';
+ if(a==='close')return closeSheet();
+ if(a==='originalMenu')return notice(node.textContent.trim()+'沿用原管理端，本原型只演示采集中心。');
+ if(a==='reset'){closeSheet();init();go('plans');return notice('已恢复初始示例')}
+ if(a==='toggle')return togglePlan(id);
+ if(a==='filter'){s.filter=id;return draw()}
+ if(a==='rfilter'){s.rFilter=id;s.scope='';s.onlyBatch=false;return draw()}
+ if(a==='records'){setRecords(id);return go('runs')}
+ if(a==='clear'){setRecords('');return draw()}
+ if(a==='refresh'){draw();return notice('已刷新页面示例，未发起采集')}
+ if(a==='auto')return autoSheet();
+ if(a==='plan')return planSheet(id);
+ if(a==='detail')return showDetail(id);
+ if(a==='retry')return retrySheet(id);
+ if(a==='run')return runSheet(id);
+ if(a==='advance')return advance();
+ if(a==='batch'){const value=!s.onlyBatch;setRecords('');s.onlyBatch=value;return draw()}
+ if(a==='dismiss'){setRecords('');s.batch=[];return draw()}
+});
+$('app').addEventListener('change',e=>{const el=e.target;if(el.id==='status'){s[el.id]=el.value;draw()}});
+$('app').addEventListener('input',e=>{if(e.target.id==='find'){s.q=e.target.value;$('runTable').innerHTML=runTable()}});
+window.addEventListener('hashchange',()=>{closeSheet();draw();window.scrollTo({top:0,behavior:'instant'})});
+$('close').innerHTML=ic('close');init();draw();
+</script>
+</body></html>
