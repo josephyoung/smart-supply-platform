@@ -12,9 +12,8 @@ import {
 import { useResource } from '../../../shared/resource'
 import { consoleApi as api } from '../api'
 import { useRefresh } from '../hooks'
-import { Feedback, LinkButton, Records, Status } from '../ui'
-import { RunNotice, StartRun, Tasks, reason } from '../tasks/Tasks'
-import { useRuns } from '../tasks/useRuns'
+import { Feedback, LinkButton, Records } from '../ui'
+import { reason } from '../tasks/results'
 import { readDirectory, statusText, type Rule, type OwnerReference } from './pricing'
 import { Exchange } from './Exchange'
 import { Archive, NewRegion, ReferenceForm, RuleForm } from './RegionalForms'
@@ -23,9 +22,8 @@ import History from './History'
 type Props = { selected: string; select: (sku: string) => void; manage: (name: string) => void }
 export default function Rates({ selected, select, manage }: Props) {
   const [tab, setTab] = useState('prices')
-  const [modal, setModal] = useState<'new' | 'rules' | 'manual' | 'run'>()
+  const [modal, setModal] = useState<'new' | 'rules' | 'manual'>()
   const [archive, setArchive] = useState<Rule>()
-  const [rev, bump] = useState(0)
   const [history, setHistory] = useState<OwnerReference>()
   const directory = useResource('directory', (scope) =>
     readDirectory((offset, limit) =>
@@ -46,18 +44,10 @@ export default function Rates({ selected, select, manage }: Props) {
     refs.reload()
     directory.reload()
   }
-  const runs = useRuns('market', () => {
-    refs.reload()
-    bump((n) => n + 1)
-  })
   useRefresh(reload)
   const close = () => setModal(undefined)
   const active = rules.data?.items.filter((r) => !r.archived) ?? []
   const labels = Object.fromEntries((rules.data?.items ?? []).map((r) => [r.region, r.label]))
-  const options =
-    active
-      .filter((row) => row.enabled && row.configured)
-      .map((r) => ({ value: r.region, label: r.label })) ?? []
   const rows = refs.data?.map(visibleQuote)
   const modelKey = JSON.stringify([sku, product?.model_revision])
   useEffect(() => {
@@ -75,7 +65,7 @@ export default function Rates({ selected, select, manage }: Props) {
   return (
     <>
       <Feedback result={directory} />
-      {day && <Exchange rev={rev} runs={runs} day={day} key={day} updated={refs.reload} />}
+      {day && <Exchange day={day} key={day} updated={refs.reload} />}
       <section className="surface">
         <Tabs
           activeKey={tab}
@@ -83,11 +73,9 @@ export default function Rates({ selected, select, manage }: Props) {
           onChange={setTab}
           items={[
             { key: 'prices', label: '全球参考价' },
-            { key: 'rules', label: '抓取规则' },
-            { key: 'tasks', label: '采集任务' },
+            { key: 'rules', label: '区域管理' },
           ]}
         />
-        {tab !== 'tasks' && <RunNotice runs={runs} open={() => setTab('tasks')} />}
         {tab === 'prices' && (
           <>
             <div className="toolbar">
@@ -107,17 +95,11 @@ export default function Rates({ selected, select, manage }: Props) {
                 </LinkButton>
               </div>
               <div className="tools">
-                <Button disabled={!options.length || !product} onClick={() => setModal('run')}>
-                  采集参考价
-                </Button>
                 <Button type="primary" disabled={!rows?.length} onClick={() => setModal('manual')}>
                   手动录入
                 </Button>
               </div>
             </div>
-            {!options.length && rules.data && (
-              <div className="muted prompt">启用区域规则并填写抓取指令后可发起采集。</div>
-            )}
             {!product && directory.data && <Empty description="请先在商品与报价管理中启用型号" />}
             <Feedback result={refs} />
             {product && rows && (
@@ -179,9 +161,7 @@ export default function Rates({ selected, select, manage }: Props) {
                         ) : (
                           r.merchant || '暂无'
                         )}
-                        <div className="quiet">
-                          {r.source_quoted_at ? '报价日 ' + r.source_quoted_at : '来源未注明报价日'}
-                        </div>
+                        {r.source_quoted_at && <div className="quiet">报价日 {r.source_quoted_at}</div>}
                         <div className="quiet">采集　{beijing(r.collected_at)}</div>
                         <div className="quiet">到期　{beijing(r.expires_at)}</div>
                         <details>
@@ -204,7 +184,7 @@ export default function Rates({ selected, select, manage }: Props) {
                   {
                     title: '操作',
                     actions: true,
-                    render: (r) => <LinkButton onClick={() => setHistory(r)}>采集历史</LinkButton>,
+                    render: (r) => <LinkButton onClick={() => setHistory(r)}>报价历史</LinkButton>,
                   },
                 ]}
               />
@@ -214,10 +194,10 @@ export default function Rates({ selected, select, manage }: Props) {
         {tab === 'rules' && (
           <>
             <div className="toolbar">
-              <h2>区域抓取规则</h2>
+              <h2>区域管理</h2>
               <Button onClick={() => setModal('new')}>新增区域</Button>
               <Button type="primary" disabled={!rules.data} onClick={() => setModal('rules')}>
-                编辑规则
+                编辑区域
               </Button>
             </div>
             <Feedback result={rules} />
@@ -226,14 +206,20 @@ export default function Rates({ selected, select, manage }: Props) {
                 rows={active}
                 id={(r) => r.region}
                 columns={[
-                  { title: '区域', render: (r) => <b>{r.label}</b> },
-                  { title: '状态', render: (r) => <Status active={r.enabled} /> },
                   {
-                    title: '抓取指令',
+                    title: '区域',
+                    render: (r) => (
+                      <>
+                        <b>{r.label}</b>
+                        <div className="quiet">{r.region}</div>
+                      </>
+                    ),
+                  },
+                  {
+                    title: '采集要求',
                     render: (r) => <div className="pre">{r.instruction || '未配置'}</div>,
                     width: '38%',
                   },
-                  { title: '采集间隔', render: (r) => r.interval_minutes + ' 分钟' },
                   { title: '有效期', render: (r) => r.valid_hours + ' 小时' },
                   { title: '排序', render: (r) => r.sort },
                   { title: '版本', render: (r) => 'v' + r.version },
@@ -260,29 +246,11 @@ export default function Rates({ selected, select, manage }: Props) {
         )}
         {archive && <Archive row={archive} close={() => setArchive(undefined)} done={reload} />}
         {modal === 'new' && <NewRegion close={close} done={reload} />}
-        {tab === 'tasks' && (
-          <Tasks
-            runs={runs}
-            reload={reload}
-            targets={labels}
-            skus={Object.fromEntries(items.map((p) => [p.sku, p.name]))}
-          />
-        )}
       </section>
       {modal === 'manual' && product && rows?.length && (
         <ReferenceForm name={product.name} rows={rows} close={close} done={refs.reload} />
       )}
       {modal === 'rules' && rules.data && <RuleForm rows={active} close={close} done={reload} />}
-      {modal === 'run' && product && (
-        <StartRun
-          kind="market"
-          product={product}
-          runs={runs}
-          options={options.length ? [...options, { value: '*', label: '全部已启用且已配置区域' }] : []}
-          close={close}
-          reload={reload}
-        />
-      )}
       {history && (
         <History
           sku={history.sku}

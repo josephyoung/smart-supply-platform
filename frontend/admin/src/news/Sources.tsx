@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { Alert, App, Button, Form, Input, InputNumber, Select, Switch } from 'antd'
+import { Alert, App, Button, Form, Input, InputNumber, Select } from 'antd'
 import { consoleApi as api, type Models } from '../api'
-import { Dialog, LinkButton, Records, Status, required, requiredValue } from '../ui'
+import { Dialog, LinkButton, Records, required, requiredValue } from '../ui'
 
 type Source = Models['Source-Output']
 type Fields = Models['Source-Input']
 const types: Record<string, string> = { search: '搜索', page: '网页', rss: 'RSS' }
-type Props = { rows: Source[]; start: (id: string) => void; refresh: () => void }
+type Props = { rows: Source[]; refresh: () => void }
 
-export default function Sources({ rows, start, refresh }: Props) {
+export default function Sources({ rows, refresh }: Props) {
   const [edit, setEdit] = useState<Source | 'new'>()
   const [remove, setRemove] = useState<Source>()
   const { message } = App.useApp()
@@ -35,7 +35,7 @@ export default function Sources({ rows, start, refresh }: Props) {
             ),
           },
           {
-            title: '网址与指令',
+            title: '网址与采集要求',
             render: (r) => (
               <>
                 <div>{r.url}</div>
@@ -45,16 +45,11 @@ export default function Sources({ rows, start, refresh }: Props) {
             width: '36%',
           },
           { title: '回溯', render: (r) => r.backfill_days + ' 天' },
-          { title: '间隔', render: (r) => r.interval_minutes + ' 分钟' },
-          { title: '状态', render: (r) => <Status active={r.enabled} /> },
           {
             title: '操作',
             actions: true,
             render: (r) => (
               <div className="actions">
-                <LinkButton onClick={() => start(r.id)} disabled={!r.enabled}>
-                  抓取
-                </LinkButton>
                 <LinkButton onClick={() => setEdit(r)}>编辑</LinkButton>
                 <LinkButton danger onClick={() => setRemove(r)}>
                   删除
@@ -121,20 +116,26 @@ function SourceForm({
       initial={
         initial
           ? { ...initial, kind: initial.kind as Fields['kind'] }
-          : { kind: 'search', enabled: true, backfill_days: 30, interval_minutes: 120 }
+          : { kind: 'search', backfill_days: 30 }
       }
       submit={async (v) => {
         const body = {
-          ...v,
+          name: v.name.trim(),
+          kind: v.kind,
           url: v.kind === 'search' ? null : v.url?.trim(),
           instruction: v.instruction?.trim() ?? '',
+          backfill_days: v.backfill_days,
         }
-        if (base)
+        if (base && initial) {
+          const patch = Object.fromEntries(
+            Object.entries(body).filter(([key, value]) => initial[key as keyof typeof body] !== value),
+          )
+          if (!Object.keys(patch).length) throw new Error('尚未修改来源资料')
           await api('patch', '/admin/news-sources/{ident}', {
             params: { ident: base.id },
-            body: { ...body, expected_version: base.version },
+            body: { ...patch, expected_version: base.version },
           })
-        else await api('post', '/admin/news-sources', { body })
+        } else await api('post', '/admin/news-sources', { body: { ...body, enabled: false } })
         message.success('来源已保存')
         refresh()
       }}
@@ -147,6 +148,11 @@ function SourceForm({
         }
       }}
     >
+      <p className="help">
+        {base
+          ? '保存变更会取消相关未结束任务，已启用来源可能在下一轮扫描执行。'
+          : '新增来源默认停用，请到采集中心启用。'}
+      </p>
       {base && base !== initial && (
         <Alert
           type="warning"
@@ -175,29 +181,16 @@ function SourceForm({
           <Input placeholder="https://" />
         </Form.Item>
       )}
-      <Form.Item name="instruction" label="抓取指令" rules={kind === 'search' ? [required] : []}>
+      <Form.Item name="instruction" label="采集要求" rules={kind === 'search' ? [required] : []}>
         <Input.TextArea rows={4} maxLength={3000} placeholder="只填写可公开检索的信息" />
       </Form.Item>
       <div className="formGrid">
-        <Form.Item
-          name="interval_minutes"
-          label="采集间隔（分钟）"
-          rules={[
-            requiredValue,
-            { type: 'integer', min: 1, max: 43200, message: '请输入 1 到 43200 的整数' },
-          ]}
-        >
-          <InputNumber />
-        </Form.Item>
         <Form.Item
           name="backfill_days"
           label="首次回溯（天）"
           rules={[requiredValue, { type: 'integer', min: 1, max: 3650 }]}
         >
           <InputNumber min={1} max={3650} />
-        </Form.Item>
-        <Form.Item name="enabled" label="启用来源" valuePropName="checked">
-          <Switch />
         </Form.Item>
       </div>
     </Dialog>
