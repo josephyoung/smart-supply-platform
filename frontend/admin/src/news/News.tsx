@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Select, Tabs } from 'antd'
-import { beijing } from '../../../shared/format'
+import { publicationText } from '../../../shared/format'
 import { useResource } from '../../../shared/resource'
 import { consoleApi as api } from '../api'
 import { useRefresh } from '../hooks'
@@ -156,7 +156,7 @@ export default function News() {
                   },
                   { title: '主分类', render: (r) => r.category_name },
                   { title: '来源', render: (r) => r.source_name },
-                  { title: '发布时间（北京）', render: (r) => beijing(r.published_at) },
+                  { title: '发布时间', render: (r) => publicationText(r) },
                   {
                     title: '状态',
                     render: (r) => <Status active={r.visible} on="展示中" off="已下架" />,
@@ -216,10 +216,15 @@ export default function News() {
         </>
       )}
       {tab === 'tasks' && (
-        <Tasks runs={runs} targets={Object.fromEntries(sourceRows.map((r) => [r.id, r.name]))} />
+        <Tasks
+          reload={sources.reload}
+          runs={runs}
+          targets={Object.fromEntries(sourceRows.map((r) => [r.id, r.name]))}
+        />
       )}
       {source && (
         <StartRun
+          kind="news"
           preset={source}
           close={() => setSource(undefined)}
           runs={runs}

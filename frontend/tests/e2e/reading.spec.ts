@@ -27,11 +27,13 @@ test('分类排序和启停与前台一致，封面和正文加载失败按候�
     headers,
     data: {
       title: '图片失败测试',
+      published_on: '2026-12-05',
       url: 'https://example.org/fallback',
       source_name: '数据中心',
       source_id: 'local',
       cover: '/assets/inspection.webp',
-      markdown: '## 正文\n\n商品验收\n\n![仓储配图](/assets/warehouse.webp)',
+      markdown:
+        '## 正文\n\n商品验收\n\n![仓储配图](/assets/warehouse.webp)\n\n![第三张](/assets/vera.webp)',
       visible: true,
       category_id: category.id,
       alt: '封面配图',
@@ -55,8 +57,11 @@ test('分类排序和启停与前台一致，封面和正文加载失败按候�
   )
   reads.length = 0
   await client.getByText('图片失败测试').click()
-  await expect(client.locator('.richPhoto .imageFallback')).toHaveText('仓储配图')
-  expect(reads).toEqual([...new Set([item.body_image, ...item.image_fallbacks])])
+  await expect(client.locator('.richPhoto .imageFallback').first()).toHaveText('仓储配图')
+  await expect(client.getByText('发布时间 2026-12-05', { exact: true }).last()).toBeVisible()
+  expect([...new Set(reads)]).toEqual(
+    expect.arrayContaining([item.body_image, ...item.image_fallbacks]),
+  )
   await row.getByRole('button', { name: '停用' }).click()
   await modal.getByRole('button', { name: '确认' }).click()
   await expect(row.getByRole('button', { name: '启用' })).toBeVisible()

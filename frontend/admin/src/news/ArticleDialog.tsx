@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Alert, App, Form, Input, Select, Tag } from 'antd'
-import { beijing } from '../../../shared/format'
+import { beijing, publicationText } from '../../../shared/format'
 import { ApiError } from '../../../shared/http'
 import { useResource } from '../../../shared/resource'
 import { consoleApi as api, type Models } from '../api'
@@ -47,7 +47,9 @@ export default function ArticleDialog(props: Props & Detail) {
             ) : (
               <span>{article.source_name}</span>
             )}
-            <span>发布时间（北京） {beijing(article.published_at)}</span>
+            <span>
+              发布时间 {publicationText(article)} {article.publication_note}
+            </span>
           </div>
           <div className="tools">
             {article.tags.map((tag) => (
@@ -105,6 +107,8 @@ type Fields = {
   markdown: string
   source_name: string
   url?: string
+  precision: string
+  published_on: string
   published_at: string
 }
 type FormProps = Props & {
@@ -127,7 +131,11 @@ export function ArticleForm({
   // 整个新增窗口复用条目标识，仅在原样重试时认领响应丢失的保存结果。
   const [draftId] = useState(() => (article ? undefined : crypto.randomUUID()))
   const unconfirmed = useRef<string>()
-  const [publishedAt] = useState(() => beijing(new Date().toISOString()).replace(' ', 'T'))
+  const precision = article?.published_on ? 'date' : article && !article.published_at ? 'none' : 'time'
+  const mode = Form.useWatch('precision', form) ?? precision
+  const [publishedAt] = useState(() =>
+    beijing(article?.published_at || new Date().toISOString()).replace(' ', 'T'),
+  )
   const [pending, setPending] = useState('')
   const [busy, setBusy] = useState(false)
   const [gone, setGone] = useState(false)
@@ -159,10 +167,29 @@ export function ArticleForm({
         category_id: article?.category_id ?? initialCategory ?? 'unclassified',
         markdown: article?.original_markdown ?? '',
         source_name: '本站',
+        precision,
+        published_on: article?.published_on ?? publishedAt.slice(0, 10),
         published_at: publishedAt,
       }}
       submit={async (v) => {
+        const unchanged =
+          article &&
+          v.precision === precision &&
+          (precision === 'none' ||
+            (precision === 'date'
+              ? v.published_on === article.published_on
+              : v.published_at === publishedAt))
+        const publication = unchanged
+          ? {}
+          : v.precision === 'date'
+            ? { published_on: v.published_on }
+            : v.precision === 'time'
+              ? { published_at: v.published_at + '+08:00' }
+              : article
+                ? { published_at: null, published_on: null }
+                : {}
         const content = {
+          ...publication,
           title: v.title.trim(),
           category_id: v.category_id === 'unclassified' ? null : v.category_id,
           tags: mergeTags(tags, pending),
@@ -181,7 +208,7 @@ export function ArticleForm({
             external_id: draftId,
             source_name: v.source_name.trim(),
             url: v.url?.trim() || null,
-            published_at: v.published_at + '+08:00',
+
             visible: false,
           }
           const created = await api('post', '/admin/news', { body }).catch((error) => {
@@ -235,7 +262,21 @@ export function ArticleForm({
         <Form.Item name="title" label="标题" rules={[required]}>
           <Input maxLength={300} placeholder="输入资讯标题" autoFocus />
         </Form.Item>
-        {!article && (
+        <Form.Item name="precision" label="时间精度">
+          <Select
+            options={[
+              { value: 'date', label: '仅日期' },
+              { value: 'time', label: '精确时刻' },
+              { value: 'none', label: '未注明' },
+            ]}
+          />
+        </Form.Item>
+        {mode === 'date' && (
+          <Form.Item name="published_on" label="发布日期" rules={[required]}>
+            <Input type="date" />
+          </Form.Item>
+        )}
+        {mode === 'time' && (
           <Form.Item name="published_at" label="发布时间（北京）" rules={[required]}>
             <Input type="datetime-local" />
           </Form.Item>

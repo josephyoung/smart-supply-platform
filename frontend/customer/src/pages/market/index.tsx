@@ -150,6 +150,11 @@ function Market() {
               </View>
               <Price item={item} />
               <Text className="hint">全球参考价　{minimum(item)}</Text>
+              {item.global_reference_min_needs_refresh && (
+                <Text className="hint">
+                  待更新 · 采集于 {beijing(item.global_reference_min_collected_at)}（北京）
+                </Text>
+              )}
             </View>
             <Stocks item={item} />
           </Tap>

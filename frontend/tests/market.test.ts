@@ -15,8 +15,9 @@ test('十进制金额不经过浮点，缺失、零和多区最低价分别显�
   assert.equal(inventory(2, '片'), '2 片')
   const card = { global_reference_min_usd: '23600.00', starting_at: true, reference_count: 3 }
   assert.equal(minimum(card), '$23,600.00 起')
-  assert.equal(minimum({ ...card, reference_count: 1 }), '$23,600.00')
-  assert.equal(minimum({ ...card, reference_count: 0 }), '暂无')
+  assert.equal(minimum({ ...card, reference_count: 1 }), '$23,600.00 起')
+  assert.equal(minimum({ ...card, starting_at: false }), '$23,600.00')
+  assert.equal(minimum({ ...card, reference_count: 0, global_reference_min_usd: null }), '暂无')
   assert.equal(beijing('2026-12-16T20:10:22Z'), '2026-12-17 04:10')
   assert.equal(beijing(null), '暂无')
 })
@@ -32,4 +33,40 @@ test('移除、清空搜索和弹窗重置只影响指定条件，清除全部�
     order: 'default',
   })
   assert.deepEqual(filters(current, { clear: true }), defaults)
+})
+
+import {
+  priceRange,
+  publicationText,
+  visibleQuote,
+  quoteNeedsRefresh,
+  refreshText,
+} from '../shared/format'
+import type { Models } from '../shared/http'
+test('区间价不损失精度，日期不跨日，精确时刻按北京显示', () => {
+  assert.equal(priceRange('0', '9007199254740998.345', '$'), '$0.00 – $9,007,199,254,740,998.345')
+  assert.equal(priceRange(null, '10'), '暂无')
+  assert.equal(
+    minimum({ global_reference_min_usd: '0', reference_count: 1, starting_at: false }),
+    '$0.00',
+  )
+  assert.equal(publicationText({ published_on: '2026-12-16' }), '2026-12-16')
+  assert.equal(
+    publicationText({ published_at: '2026-12-16T20:30:00Z' }),
+    '2026-12-17 04:30（北京时间）',
+  )
+  assert.equal(publicationText({}), '来源未注明发布时间')
+})
+test('旧服务仅在自动过期且主金额为空时回退，刷新结果与报价有效期独立', () => {
+  const r = {
+    mode: 'auto',
+    status: 'expired',
+    last_verified: { reference_usd: '10.00' },
+  } as Models['Reference']
+  assert.equal(visibleQuote(r).reference_usd, '10.00')
+  assert.equal(visibleQuote({ ...r, mode: 'clear' }).reference_usd, undefined)
+  assert.equal(visibleQuote({ ...r, reference_usd: '0' }).reference_usd, '0')
+  const fresh = { ...r, status: 'fresh', needs_refresh: true, refresh_status: 'missing' } as const
+  assert.ok(quoteNeedsRefresh(fresh))
+  assert.equal(refreshText(fresh), '本次未查到新价')
 })

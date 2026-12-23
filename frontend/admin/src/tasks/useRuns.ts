@@ -4,7 +4,15 @@ import { Scope } from '../../../shared/resource'
 import { access, consoleApi as api, type Models } from '../api'
 
 export type Run = Models['Run']
-type Kind = 'market' | 'news'
+export function canRetry(row: Run) {
+  if (row.state === 'failed') return true
+  if (row.state !== 'done') return false
+  return (
+    row.result.outcome === 'partial' ||
+    ((row.kind === 'market' || row.kind === 'fx') && row.result.status === 'missing')
+  )
+}
+export type Kind = 'fx' | 'market' | 'news'
 type Tracker = { load: () => void; add: (ids: string[]) => void }
 export const pending = (row: Run) => row.state === 'queued' || row.state === 'running'
 
@@ -50,8 +58,9 @@ export function useRuns(kind: Kind, settled: () => void) {
             })
             if (session.cancelled) return
             for (const row of result.items) {
-              if (row.kind !== kind) continue
+              if (row.kind !== kind && !(kind === 'market' && row.kind === 'fx')) continue
               if (pending(row)) watch.add(row.id)
+              else if (!row.preview && jobs.get(row.id)?.state !== row.state) changed = true
               jobs.set(row.id, row)
             }
             if (result.items.length < 100) break
@@ -136,7 +145,7 @@ export function useRuns(kind: Kind, settled: () => void) {
     tracker.current?.add(job_ids)
   }
   const retry = async (row: Run) => {
-    if (row.state !== 'failed') throw new ApiError(409, 'failed_run_required')
+    if (!canRetry(row)) throw new ApiError(409, 'failed_run_required')
     track(await api('post', '/admin/runs/{ident}/retry', { params: { ident: row.id } }))
   }
   const reload = () => {

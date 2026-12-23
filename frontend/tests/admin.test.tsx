@@ -44,3 +44,9 @@ test('弹窗提交防重复，版本冲突后保持草稿并显式再次确认�
   assert.deepEqual(saved, ['新名'])
   modal.unmount()
 })
+
+import { usageText } from '../admin/src/tasks/Controls'
+test('实测零用量与缺失计量独立显示', () => {
+  assert.equal(usageText(null), '暂无计量')
+  assert.equal(usageText({ tokens: 0 }), 'tokens 0')
+})

@@ -284,6 +284,15 @@
   justify-content: flex-start;
   min-width: 48px;
 }
+.reference .copySource {
+  color: var(--accent);
+  font-size: 12px;
+  justify-content: flex-end;
+}
+.reference .num {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .reference .hint {
   font-weight: 400;
 }

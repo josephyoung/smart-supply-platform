@@ -44,6 +44,7 @@ export default function Sources({ rows, start, refresh }: Props) {
             ),
             width: '36%',
           },
+          { title: '回溯', render: (r) => r.backfill_days + ' 天' },
           { title: '间隔', render: (r) => r.interval_minutes + ' 分钟' },
           { title: '状态', render: (r) => <Status active={r.enabled} /> },
           {
@@ -120,7 +121,7 @@ function SourceForm({
       initial={
         initial
           ? { ...initial, kind: initial.kind as Fields['kind'] }
-          : { kind: 'search', enabled: true, interval_minutes: 120 }
+          : { kind: 'search', enabled: true, backfill_days: 30, interval_minutes: 120 }
       }
       submit={async (v) => {
         const body = {
@@ -150,7 +151,7 @@ function SourceForm({
         <Alert
           type="warning"
           title={`最新版本 v${base.version} · ${base.name} · ${types[base.kind]}`}
-          description={base.instruction || base.url}
+          description={'回溯 ' + base.backfill_days + ' 天 · ' + (base.instruction || base.url || '')}
         />
       )}
       <div className="formGrid">
@@ -187,6 +188,13 @@ function SourceForm({
           ]}
         >
           <InputNumber />
+        </Form.Item>
+        <Form.Item
+          name="backfill_days"
+          label="首次回溯（天）"
+          rules={[requiredValue, { type: 'integer', min: 1, max: 3650 }]}
+        >
+          <InputNumber min={1} max={3650} />
         </Form.Item>
         <Form.Item name="enabled" label="启用来源" valuePropName="checked">
           <Switch />
