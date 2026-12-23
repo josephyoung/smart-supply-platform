@@ -99,7 +99,12 @@ def present(conn, row, detail=True, admin=False):
     summary, body = parts(text)
     parsed = media.render(conn, body)
     body_image = next(iter(parsed["images"]), None)
-    cover = media.resolve(conn, row["cover"]) or body_image or news_card.DEFAULT
+    alternatives = [path for value in row["image_alternatives"] if (path := media.resolve(conn, value))]
+    cover = (
+        media.resolve(conn, row["cover"]) or body_image or next(iter(alternatives), news_card.DEFAULT)
+    )
+    preview = row.get("preview") or cover
+    display = preview if not detail and not admin else cover
     item = {
         k: row[k]
         for k in (
@@ -118,10 +123,12 @@ def present(conn, row, detail=True, admin=False):
     item.update(
         publication_display=publication_display(row["published_at"], row["published_on"]),
         summary=summary,
-        cover=cover,
+        cover=display,
         body_image=body_image or cover,
         image_fallbacks=list(
-            dict.fromkeys([cover, *parsed["images"], *row["image_alternatives"], news_card.DEFAULT])
+            dict.fromkeys(
+                [display, cover, *parsed["images"], *alternatives, preview, news_card.DEFAULT]
+            )
         ),
         category_name=row.get("category_name") or "待分类",
     )
@@ -156,6 +163,8 @@ def automatic_image(conn, row):
     if not row or row["source_id"] == "manual" or not row["cover"]:
         return False
     if row["alt"] == news_card.LABEL:
+        if row["cover"] == news_card.DEFAULT:
+            return True
         return bool(
             one(
                 conn,
@@ -175,31 +184,61 @@ def automatic_image(conn, row):
     return bool(first and first["payload"].get("cover") == row["cover"])
 
 
-def save_photos(conn, files):
+def save_photos(conn, files, *, sources=None):
     paths = []
     for data in files:
         try:
-            paths.append(media.save_image(conn, data, "news-image", "source")["url"])
+            saved = media.save_image(conn, data, "news-image", "source")
         except HTTPException:
             continue
+        if not paths:
+            media.save_news_preview(conn, saved["id"], data)
+        path = saved["url"]
+        paths.append(path)
+        if sources is not None and getattr(data, "url", None):
+            sources.setdefault(path, data.url)
     return list(dict.fromkeys(paths))
 
 
-def replace_image(conn, row, files):
+def untouched_source(conn, row):
+    """Only a specifically reviewed, unedited source photo can be re-evaluated."""
+    if row["source_id"] == "manual" or row["version"] != 1 or row["image_alternatives"]:
+        return False
+    return bool(
+        one(
+            conn,
+            """SELECT 1 FROM media m JOIN source_revision r ON r.article_id=%s
+            WHERE m.id=%s AND m.origin='source' AND r.payload->>'cover'=%s
+              AND r.payload->>'markdown'=%s""",
+            (row["id"], media.media_id(row["cover"]), row["cover"], row["markdown"]),
+        )
+    )
+
+
+def replace_image(conn, row, files, *, render_card=False, review_source=False, alt=None):
     """Replace only a verified machine-generated slot. Leave all other text untouched."""
-    if not automatic_image(conn, row):
+    if not automatic_image(conn, row) and not (review_source and untouched_source(conn, row)):
         return False
     old = image_markup(row["alt"], row["cover"])
     _, body = parts(row["markdown"])
     if body.count(old) != 1 or row["markdown"].count(old) != 1:
         return False
-    photos = save_photos(conn, files)
-    if not photos:
+    sources = {}
+    photos = save_photos(conn, files, sources=sources)
+    if photos:
+        cover = photos[0]
+        alt = alt or "原文配图"
+    elif render_card:
+        cover = news_card.save(conn, row["title"], row["source_name"])
+        if cover == news_card.DEFAULT:
+            return False
+        alt = news_card.LABEL
+    else:
         return False
-    cover = photos[0]
-    alt = "原文配图"
     body_image = photos[1] if len(photos) > 1 else cover
     markdown = row["markdown"].replace(old, image_markup(alt, body_image), 1)
+    if cover == row["cover"] and markdown == row["markdown"]:
+        return False
     paths = validate(conn, markdown, cover)
     changed = conn.execute(
         """UPDATE article SET cover=%s,alt=%s,markdown=%s,image_alternatives=%s,
@@ -208,11 +247,11 @@ def replace_image(conn, row, files):
     )
     if not changed.rowcount:
         raise HTTPException(409, "stale_version")
-    media.record_links(conn, "news", row["id"], row["title"], paths + photos[2:])
+    media.record_links(conn, "news", row["id"], row["title"], paths + photos[2:], sources=sources)
     return True
 
 
-def insert(conn, article, *, agent=False, alternatives=()):
+def insert(conn, article, *, agent=False, alternatives=(), sources=None):
     lock(conn, "news")
     url = str(article.url).split("#", 1)[0] if article.url else None
     external = article.external_id or url
@@ -248,7 +287,9 @@ def insert(conn, article, *, agent=False, alternatives=()):
                 list(alternatives),
             ),
         )
-        media.record_links(conn, "news", row["id"], row["title"], paths + row["image_alternatives"])
+        media.record_links(
+            conn, "news", row["id"], row["title"], paths + row["image_alternatives"], sources=sources
+        )
         added = True
     elif article.source_id == "manual" and not agent:
         # 被判重的手工草稿不能成为已有资讯的来源版本。
@@ -265,5 +306,7 @@ def insert(conn, article, *, agent=False, alternatives=()):
     return row["id"], added
 
 
-READ = """SELECT a.*,c.name AS category_name,c.enabled AS category_enabled
-    FROM article a LEFT JOIN category c ON a.category_id=c.id"""
+READ = """SELECT a.*,c.name AS category_name,c.enabled AS category_enabled,
+    '/media/'||p.id::text AS preview
+    FROM article a LEFT JOIN category c ON a.category_id=c.id
+    LEFT JOIN media p ON p.preview_of IS NOT NULL AND a.cover='/media/'||p.preview_of::text"""

@@ -174,6 +174,13 @@ def test_news_worker_and_rss(api, monkeypatch):
     selected = []
 
     def mock(skill, context):
+        if skill == "news-images":
+            (candidate,) = context["articles"]
+            assert candidate["url"] == URL
+            assert candidate["image_candidates"][0]["location"] == "feed"
+            return pi.Report(
+                {"decisions": [{"index": 0, "image_indexes": [0], "reason": "本篇 RSS 附图"}]}
+            )
         assert skill == "industry-news"
         selected.extend(context["categories"])
         return pi.Report(
@@ -218,7 +225,7 @@ def test_news_worker_and_rss(api, monkeypatch):
     assert any(c["id"] == cat["id"] and c["description"] == "新描述" for c in selected)
     row = ok(api.get("/v1/news"))["items"][0]
     assert row["category_id"] == cat["id"] and row["cover"].startswith("/media/")
-    assert api.get(row["body_image"]).status_code == 200
+    assert api.get(row["body_image"]).content == (ROOT / "assets/inspection.webp").read_bytes()
     assert row["cover"] in ok(api.get("/v1/news/" + str(row["id"])))["markdown"]
 
 

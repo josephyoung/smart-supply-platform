@@ -1,3 +1,4 @@
+import hashlib
 import io
 from pathlib import Path
 from urllib.parse import unquote
@@ -5,13 +6,15 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from markdown_it import MarkdownIt
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-from app.storage.db import ROOT, get, many, one
+from app.storage.db import ROOT, get, lock, many, one
 
 ASSETS = ROOT / "assets"
 DEFAULT = "/assets/rack.webp"
 MAX_BYTES = 8 * 1024 * 1024
+# Keep already small covers as-is. The customer list requests 15 covers at a time.
+NEWS_PREVIEW_BYTES = 96 * 1024
 FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp", "GIF": "image/gif"}
 
 
@@ -41,6 +44,18 @@ def save_image(conn, data, name, origin):
             image.load()
     except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise HTTPException(422, "undecodable_image") from exc
+    if origin in ("news-card", "source"):
+        # Share automatic assets only. Uploads keep their own ownership and deletion semantics.
+        lock(conn, "news")
+        existing = one(
+            conn,
+            """SELECT id,name,mime,created FROM media
+            WHERE origin IN ('source','news-card') AND origin=%s AND sha256(data)=%s
+            ORDER BY created,id LIMIT 1""",
+            (origin, hashlib.sha256(data).digest()),
+        )
+        if existing:
+            return describe(existing)
     row = get(
         conn,
         "INSERT INTO media(data,name,mime,origin) VALUES(%s,%s,%s,%s) RETURNING id,name,mime,created",
@@ -52,6 +67,33 @@ def save_image(conn, data, name, origin):
 def describe(row):
     path = "/media/" + str(row["id"])
     return {**row, "url": path, "thumbnail": path, "markdown": f"![图片]({path})"}
+
+
+def save_news_preview(conn, ident, data):
+    """Optionally attach one smaller list image. Never modify or replace the source bytes."""
+    if len(data) <= NEWS_PREVIEW_BYTES or one(
+        conn, "SELECT 1 FROM media WHERE preview_of=%s", (ident,)
+    ):
+        return False
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if getattr(image, "is_animated", False):
+                return False
+            image.thumbnail((960, 720), Image.Resampling.LANCZOS)
+            preview = ImageOps.exif_transpose(image)
+            out = io.BytesIO()
+            preview.save(out, format="WEBP", quality=84, method=4)
+    except (ValueError, OSError, Image.DecompressionBombError):
+        return False
+    if out.tell() >= len(data):
+        return False
+    result = conn.execute(
+        """INSERT INTO media(name,mime,data,origin,preview_of)
+        VALUES('news-preview.webp','image/webp',%s,'news-preview',%s)
+        ON CONFLICT (preview_of) WHERE preview_of IS NOT NULL DO NOTHING""",
+        (out.getvalue(), ident),
+    )
+    return bool(result.rowcount)
 
 
 def media_id(path):
@@ -120,11 +162,20 @@ def render(conn, markdown, *, lift_cover=False, strict=False):
     return {"html": md.renderer.render(tokens, md.options, {}), "images": images}
 
 
-def record_links(conn, owner, ident, title, paths):
-    conn.execute("DELETE FROM media_link WHERE owner=%s AND owner_id=%s", (owner, str(ident)))
-    for mid in sorted({media_id(p) for p in paths if media_id(p)}):
+def record_links(conn, owner, ident, title, paths, *, sources=None):
+    ids = sorted({mid for p in paths if (mid := media_id(p))})
+    conn.execute(
+        "DELETE FROM media_link WHERE owner=%s AND owner_id=%s AND NOT media_id=ANY(%s::uuid[])",
+        (owner, str(ident), ids),
+    )
+    for mid in ids:
         get(conn, "SELECT id FROM media WHERE id=%s FOR KEY SHARE", (mid,))
-        conn.execute("INSERT INTO media_link VALUES(%s,%s,%s,%s)", (mid, owner, str(ident), title))
+        conn.execute(
+            """INSERT INTO media_link(media_id,owner,owner_id,title,source_url) VALUES(%s,%s,%s,%s,%s)
+            ON CONFLICT (media_id,owner,owner_id) DO UPDATE SET title=excluded.title,
+            source_url=coalesce(excluded.source_url,media_link.source_url)""",
+            (mid, owner, str(ident), title, (sources or {}).get("/media/" + str(mid))),
+        )
 
 
 def uses(conn, ident):

@@ -3,13 +3,17 @@
 import json
 import re
 from dataclasses import dataclass, field
+from html import unescape
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
 from bs4.exceptions import ParserRejectedMarkup
+from pydantic import BaseModel, ValidationError
 
 from app.domain import media
+
+from . import pi
 
 ERRORS = (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL, ParserRejectedMarkup)
 
@@ -18,7 +22,7 @@ def absolute(base, raw):
     if not isinstance(raw, str) or not raw.strip():
         return None
     try:
-        url = urldefrag(urljoin(base, raw.strip())).url
+        url = urldefrag(urljoin(base, unescape(raw.strip()) if "&amp;" in raw else raw.strip())).url
         parsed = urlsplit(url)
         if (
             not parsed.hostname
@@ -29,43 +33,69 @@ def absolute(base, raw):
         ):
             return None
         # Some old pages still use HTTP links. Never downgrade transport.
-        return parsed._replace(scheme="https").geturl()
-    except ValueError:
+        return str(httpx.URL(parsed._replace(scheme="https").geturl()))
+    except (ValueError, httpx.InvalidURL):
         return None
 
 
-def article_images(data, dates=None):
-    """Read image fields only on the article object, never publisher.logo."""
+def _entities(data):
     if isinstance(data, list):
         for obj in data:
-            yield from article_images(obj, dates)
-    if not isinstance(data, dict):
-        return
-    for key in ("@graph", "mainEntity"):
-        if key in data:
-            yield from article_images(data[key], dates)
-    types = data.get("@type", [])
-    if isinstance(types, str):
-        types = [types]
-    if not isinstance(types, list) or not any(
-        str(t).endswith(("Article", "BlogPosting", "Report")) for t in types
-    ):
-        return
-    if dates is not None and data.get("datePublished"):
-        dates.append(
-            {
-                "field": "datePublished",
-                "value": str(data["datePublished"])[:120],
-                "headline": str(data.get("headline", ""))[:180],
-                "url": str(data.get("url", ""))[:500],
-            }
-        )
-    images = data.get("image", [])
-    for image in images if isinstance(images, list) else [images]:
-        if isinstance(image, str):
-            yield image, ""
-        if isinstance(image, dict):
-            yield image.get("contentUrl") or image.get("url"), image.get("caption")
+            yield from _entities(obj)
+    elif isinstance(data, dict):
+        yield data
+        for key in ("@graph", "mainEntity"):
+            if key in data:
+                yield from _entities(data[key])
+
+
+def article_images(data, dates=None, base=""):
+    """Resolve article → ImageObject references within this document only."""
+    nodes = list(_entities(data))
+    objects = {}
+    for node in nodes:
+        identity = node.get("@id")
+        if not isinstance(identity, str) or not (node.get("contentUrl") or node.get("url")):
+            continue
+        if node.get("@type") and "ImageObject" not in str(node["@type"]):
+            continue
+        try:
+            objects[urljoin(base, identity)] = node
+        except ValueError:
+            continue
+    for node in nodes:
+        types = node.get("@type", [])
+        if isinstance(types, str):
+            types = [types]
+        if not isinstance(types, list):
+            continue
+        article = any(str(t).endswith(("Article", "BlogPosting", "Report")) for t in types)
+        if article and dates is not None and node.get("datePublished"):
+            dates.append(
+                {
+                    "field": "datePublished",
+                    "value": str(node["datePublished"])[:120],
+                    "headline": str(node.get("headline", ""))[:180],
+                    "url": str(node.get("url", ""))[:500],
+                }
+            )
+        if not article and not any(str(t).endswith("WebPage") for t in types):
+            continue
+        for field_name in ("image", "primaryImageOfPage", "thumbnailUrl"):
+            images = node.get(field_name, [])
+            for image in images if isinstance(images, list) else [images]:
+                ref = image.get("@id") if isinstance(image, dict) else image
+                if isinstance(ref, str):
+                    try:
+                        image = objects.get(urljoin(base, ref), image)
+                    except ValueError:
+                        continue
+                    if isinstance(image, str) and image.startswith("#"):
+                        continue
+                if isinstance(image, str):
+                    yield image, ""
+                elif isinstance(image, dict):
+                    yield image.get("contentUrl") or image.get("url"), image.get("caption")
 
 
 def srcset(value):
@@ -112,12 +142,17 @@ def parse_page(base, html, dates=None):
         'meta[property="og:image"],meta[property="og:image:url"],meta[property="og:image:secure_url"],meta[name="twitter:image"],meta[name="twitter:image:src"],meta[itemprop="image"],link[rel="image_src"]'
     ):
         yield base, tag.get("content") or tag.get("href"), "metadata", ""
-    for tag in page.select('script[type="application/ld+json"]'):
+    graphs = []
+    for tag in page.select('script[type="application/ld+json" i]'):
         try:
-            for url, caption in article_images(json.loads(tag.string or ""), dates):
-                yield base, url, "article.image", caption
+            graphs.append(json.loads(tag.string or ""))
         except (ValueError, RecursionError):
             continue
+    try:
+        for url, caption in article_images(graphs, dates, base):
+            yield base, url, "article.image", caption
+    except (ValueError, RecursionError):
+        pass
     for tag in page.select("img"):
         if (
             tag.find_parent(["nav", "footer"])
@@ -164,6 +199,11 @@ def parse_page(base, html, dates=None):
             yield base, url, scope, details
         if tag.get("src"):
             yield base, tag["src"], scope, details
+    for tag in page.select("article [style],main [style],figure [style]"):
+        for match in re.finditer(
+            r"""background(?:-image)?\s*:[^;]*?url\(\s*['"]?([^'")]+)""", tag["style"], re.IGNORECASE
+        ):
+            yield base, match[1].strip(), "background", tag.get("aria-label") or ""
 
 
 def discover(link, feed, text, dates=None):
@@ -183,7 +223,7 @@ def discover(link, feed, text, dates=None):
         add(link, url, "feed", "")
     for url in re.findall(r"!\[[^\]]*\]\(([^\s)]+)", text):
         add(link, url, "markdown", "")
-    if re.search(r"<(?:img|meta|script|time|link)\b", text, re.IGNORECASE):
+    if re.search(r"<(?:img|meta|script|time|link|article|main|figure)\b", text, re.IGNORECASE):
         for row in parse_page(link, text, dates):
             add(*row)
     return list(choices.values())
@@ -193,17 +233,24 @@ def discover(link, feed, text, dates=None):
 class Catalog:
     images: dict = field(default_factory=dict)
     dates: dict = field(default_factory=dict)
+    issues: dict = field(default_factory=dict)
+    text_only: set = field(default_factory=set)
+    reviewed: set = field(default_factory=set)
 
 
 def catalog(items, feed, report):
     """Bind images to the same feed or page that Pi read. Never re-download the HTML."""
     result = Catalog()
+    fetched = {url for call in report.calls for url in call.get("read_urls", [])}
     for item in items:
         entry = feed.get(item.url, {})
         dates = []
         if entry.get("published"):
             dates.append({"field": "feed.published", "value": str(entry["published"])[:120]})
-        result.images[item.url] = discover(item.url, entry, report.pages.get(item.url, ""), dates)
+        page = report.pages.get(item.url, "")
+        result.images[item.url] = discover(item.url, entry, page, dates)
+        if item.url in fetched and not re.search(r"<(?:html|head|body)\b", page, re.IGNORECASE):
+            result.text_only.add(item.url)
         result.dates[item.url] = dates
     return result
 
@@ -226,15 +273,104 @@ def selected(options, indexes):
     )
 
 
-def download(urls, fetch):
+class Choice(BaseModel):
+    index: int
+    image_indexes: list[int]
+    image_urls: list[str] = []
+    alt: str | None = None
+    reason: str
+
+
+class Review(BaseModel):
+    decisions: list[Choice]
+
+
+def review(items, catalog):
+    """One image-only Pi review. Never give Python authority to pick a different photo."""
+    if not items:
+        return None
+    articles = []
+    for i, item in enumerate(items):
+        previous = {absolute(item.url, url) for url in item.image_urls}
+        options = catalog.images.get(item.url, [])
+        articles.append(
+            {
+                "index": i,
+                "title": item.title,
+                "url": item.url,
+                "text_only": item.url in catalog.text_only,
+                "image_candidates": candidates(options),
+                "previous_selection": [
+                    n for n, option in enumerate(options) if option["url"] in previous
+                ],
+                "issues": catalog.issues.get(item.url, []),
+            }
+        )
+    request = {"articles": articles, "response_schema": Review.model_json_schema()}
+    try:
+        receipt = pi.run("news-images", request)
+    except (pi.ResearchError, OSError, ValueError) as exc:
+        for item in items:
+            catalog.issues.setdefault(item.url, []).append("image_review_unavailable")
+        return pi.Report({}, calls=getattr(exc, "trace", []))
+    decisions = {}
+    for row in receipt.records("decisions", "index"):
+        try:
+            choice = Choice.model_validate(row, strict=True)
+        except ValidationError:
+            continue
+        decisions[choice.index] = choice
+    for i, item in enumerate(items):
+        choice = decisions.get(i)
+        if not choice:
+            catalog.issues.setdefault(item.url, []).append("no_image_decision")
+            continue
+        options = catalog.images.setdefault(item.url, [])
+        approved = selected(options, choice.image_indexes)
+        if page := receipt.pages.get(item.url):
+            seen = {opt["url"] for opt in options}
+            options.extend(opt for opt in discover(item.url, {}, page) if opt["url"] not in seen)
+        # URLs are checked again against this article's receipt before any download.
+        item.image_urls = list(dict.fromkeys([*approved, *choice.image_urls]))
+        item.image_note = choice.reason
+        item.alt = choice.alt or "原文配图"
+        catalog.reviewed.add(item.url)
+    return receipt
+
+
+def download(urls, fetch, issues=None):
     """A failed, corrupt or tracking image must not mask the next original."""
     saved = set()
+    retry = []
     for url in dict.fromkeys(urls):
         try:
             data = fetch(url)
-            if data in saved or not media.usable_source(data):
+            if data in saved:
                 continue
-        except ERRORS:
+            if not media.usable_source(data):
+                if issues is not None:
+                    issues.append("unusable_image")
+                continue
+        except ERRORS as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)) or status in (
+                502,
+                503,
+                504,
+            ):
+                retry.append(url)
+            if issues is not None:
+                issues.append(f"http_{status}" if status else type(exc).__name__)
             continue
         saved.add(data)
         yield data
+    if not saved and retry:
+        # A transient CDN failure should not cost another model turn.
+        for url in retry:
+            try:
+                data = fetch(url)
+                if media.usable_source(data):
+                    yield data
+                    return
+            except ERRORS:
+                continue

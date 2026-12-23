@@ -58,10 +58,12 @@ class Draft(Form):
     responses={200: {"content": {"image/*": {"schema": {"type": "string", "format": "binary"}}}}},
 )
 def download(ident: UUID, conn: DB):
-    row = get(conn, "SELECT mime,data FROM media WHERE id=%s", (ident,))
-    return Response(
-        bytes(row["data"]), media_type=row["mime"], headers={"X-Content-Type-Options": "nosniff"}
-    )
+    row = get(conn, "SELECT mime,data,origin FROM media WHERE id=%s", (ident,))
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if row["origin"] in ("source", "news-card", "news-preview"):
+        # Automatic files are immutable. Reuse the list image in the article view.
+        headers["Cache-Control"] = "private, max-age=86400, immutable"
+    return Response(bytes(row["data"]), media_type=row["mime"], headers=headers)
 
 
 @admin.post("/media", status_code=201, response_model=res.Media)

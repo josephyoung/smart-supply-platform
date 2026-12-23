@@ -1,5 +1,6 @@
 """Collection mechanics only. Pi selects, verifies and classifies the stories."""
 
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from itertools import batched
@@ -9,7 +10,7 @@ from fastapi import HTTPException
 from psycopg import DataError, IntegrityError
 from pydantic import ValidationError
 
-from app.agents import bulletin, pi, resources
+from app.agents import bulletin, news_images, pi, resources
 from app.agents.runtime import Attachment
 from app.domain import news, news_card
 from app.jobs.scheduling import can_continue
@@ -122,6 +123,69 @@ def renew(job):
         )
 
 
+def shared_covers(files):
+    """Surface identical files at different URLs to Pi, without deciding their relevance."""
+    owners = {}
+    for link, photos in files.items():
+        if photos:
+            owners.setdefault(hashlib.sha256(photos[0]).digest(), set()).add(link)
+    if not owners:
+        return set()
+    with db() as conn:
+        matches = many(
+            conn,
+            """SELECT DISTINCT sha256(m.data) AS digest, a.url
+            FROM media m JOIN article a ON a.cover='/media/'||m.id::text
+            WHERE m.origin='source'
+              AND sha256(m.data)=ANY(%s::bytea[])""",
+            (list(owners),),
+        )
+    for match in matches:
+        owners[match["digest"]].add(match["url"])
+    return {url for urls in owners.values() if len(urls) > 1 for url in urls}
+
+
+def illustrations(job, items, catalog, known, raw):
+    """Download Pi's choices, then batch only unresolved photo decisions."""
+    files = {}
+    pending = [item for item in items if item.url not in known]
+    cache = {}
+
+    def download(item):
+        return item.url, list(resources.illustration(item, catalog, cache.setdefault(item.url, {})))
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for group in batched(pending, 12):
+            if job and not renew(job):
+                raise pi.ResearchError("lease_lost", raw.calls)
+            files.update(pool.map(download, group))
+        shared = shared_covers(files)
+        for url in shared.intersection(files):
+            catalog.issues.setdefault(url, []).append("same_cover_on_different_articles")
+        unresolved = [
+            item
+            for item in pending
+            if item.url in shared
+            or (
+                not files[item.url]
+                and (item.image_urls or (item.delivery == "final" and not item.image_note))
+                and (catalog.images.get(item.url) or item.url in catalog.text_only)
+            )
+        ]
+        for group in batched(unresolved, 12):
+            if job and not renew(job):
+                raise pi.ResearchError("lease_lost", raw.calls)
+            receipt = news_images.review(group, catalog)
+            raw.calls.extend(receipt.calls)
+            raw.elapsed_ms += receipt.elapsed_ms
+            raw.model_wait_ms += receipt.model_wait_ms
+            raw.startup_ms += receipt.startup_ms
+            raw.pages.update({url: "" for url in receipt.pages})
+            retry = [item for item in group if item.url in catalog.reviewed]
+            files.update(pool.map(download, retry))
+    return [files.get(item.url, []) for item in items]
+
+
 def investigate(job, context, rule):
     feed = {}
     duplicates = 0
@@ -184,9 +248,6 @@ def investigate(job, context, rule):
         raw.elapsed_ms += receipt.elapsed_ms
         raw.startup_ms += receipt.startup_ms
         raw.model_wait_ms += receipt.model_wait_ms
-        batch = report.model_dump(mode="json")
-        for k in ("items", "unresolved", "omitted", "excluded", "resolved"):
-            data[k].extend(batch[k])
         data["discovered"] += report.discovered
         if report.continuation:
             data["continuation"] += report.continuation + "\n"
@@ -214,16 +275,13 @@ def investigate(job, context, rule):
                     and not news.automatic_image(conn, row)
                 }
 
-            def images(item, known=known, catalog=catalog):
-                if item.url in known:
-                    return []
-                return list(resources.illustration(item, catalog))
-
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                for group in batched(report.items, 12):
-                    if not renew(job):
-                        raise pi.ResearchError("lease_lost", raw.calls)
-                    assets.extend(pool.map(images, group))
+            assets.extend(illustrations(job, report.items, catalog, known, raw))
+        batch = report.model_dump(mode="json")
+        for item in batch["items"]:
+            if issues := catalog.issues.get(item["url"]):
+                item["image_issues"] = issues
+        for k in ("items", "unresolved", "omitted", "excluded", "resolved"):
+            data[k].extend(batch[k])
     retain_pending(data, context["unresolved"])
     return data, raw, assets, feed
 
@@ -250,6 +308,7 @@ def store_item(conn, job, item, files, feed):
     external = feed.get(link, {}).get("id") or link.split("#")[0]
     existing = news.existing(conn, job["target"], external, link.split("#")[0])
     alternatives = []
+    sources = {}
     if existing:
         if (
             news.can_enrich_time(existing)
@@ -270,7 +329,7 @@ def store_item(conn, job, item, files, feed):
                 ),
             )
             existing = news.existing(conn, job["target"], external, link.split("#")[0])
-        if files and news.replace_image(conn, existing, files):
+        if files and news.replace_image(conn, existing, files, alt=item.get("alt")):
             existing = news.existing(conn, job["target"], external, link.split("#")[0])
             item["image_origin"] = "source"
         else:
@@ -280,7 +339,7 @@ def store_item(conn, job, item, files, feed):
         alt = existing["alt"] or "资讯配图"
         body_image = news.present(conn, existing, False)["body_image"]
     else:
-        pictures = news.save_photos(conn, files)
+        pictures = news.save_photos(conn, files, sources=sources)
         cover = pictures[0] if pictures else news_card.save(conn, item["title"], item["source_name"])
         body_image = pictures[1] if len(pictures) > 1 else cover
         alternatives = pictures[2:]
@@ -305,7 +364,7 @@ def store_item(conn, job, item, files, feed):
         visible=item["publish"],
         cover=cover,
     )
-    return news.insert(conn, story, agent=True, alternatives=alternatives)
+    return news.insert(conn, story, agent=True, alternatives=alternatives, sources=sources)
 
 
 def finish(conn, job, result, assets, feed):

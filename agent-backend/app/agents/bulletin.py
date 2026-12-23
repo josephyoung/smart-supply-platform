@@ -33,6 +33,7 @@ class Dispatch(BaseModel):
         max_length=2000,
     )
     image_urls: list[str] = []
+    image_note: str | None = None
     alt: str = "资讯配图"
     publish: bool
 

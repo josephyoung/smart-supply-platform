@@ -12,3 +12,7 @@ node_modules/
 
 # Office / WPS 临时锁文件
 ~$*
+CLAUDE.md
+agent-backend/assets/news-default.webp
+scripts/dev.ps1
+start-dev.bat

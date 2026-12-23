@@ -128,6 +128,7 @@ def review(context, report, raw, catalog):
                 if choice.image_indexes is not None:
                     options = catalog.images.get(item.url, [])
                     patch["image_urls"] = news_images.selected(options, choice.image_indexes)
+                    patch["image_note"] = choice.reason
                 # Publication precision is the editor's, even if the draft had a clock time.
                 times = choice.model_dump(mode="json")
                 patch.update(

@@ -99,8 +99,23 @@ def feed(url):
     return entries
 
 
-def illustration(item, catalog):
+def illustration(item, catalog, cache=None):
     """Only download reviewed references from this article's own catalog."""
     allowed = {row["url"] for row in catalog.images.get(item.url, [])}
-    selected = (news_images.absolute(item.url, url) for url in item.image_urls)
-    yield from news_images.download([url for url in selected if url in allowed], fetch)
+    issues = catalog.issues.setdefault(item.url, [])
+    selected = []
+    for raw in item.image_urls:
+        url = news_images.absolute(item.url, raw)
+        if url in allowed:
+            selected.append(url)
+        else:
+            issues.append("not_in_article")
+
+    def read(url):
+        if cache is None:
+            return fetch(url)
+        if url not in cache:
+            cache[url] = fetch(url)
+        return cache[url]
+
+    yield from news_images.download(selected, read, issues)
