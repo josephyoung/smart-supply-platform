@@ -81,7 +81,7 @@ test('Markdown 导入、资质和活动维护，客户详情、排序与分类�
   const title = modal.getByLabel('标题')
   const markdown = modal.getByLabel('Markdown 原文')
   await page.goto('/console/#company')
-  await page.getByText('新增资质').click()
+  await page.getByRole('button', { name: '新增资质' }).click()
   await title.fill('质量资质')
   const text = '### 联调证书\n\n**审核** & 核验\n\n<script>window.alert(1)</script>'
   await modal
@@ -102,7 +102,7 @@ test('Markdown 导入、资质和活动维护，客户详情、排序与分类�
     ['供应链论坛', '2026-06-12', '线上活动'],
     ['硬件大会', '2026-07-10', '国内展会'],
   ]) {
-    await page.getByText('新增活动').click()
+    await page.getByRole('button', { name: '新增活动' }).click()
     await title.fill(name)
     await modal.getByLabel('活动日期').fill(date)
     await modal.getByRole('combobox').click()

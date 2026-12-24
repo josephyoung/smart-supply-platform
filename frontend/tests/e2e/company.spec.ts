@@ -21,7 +21,7 @@ test('共用图片、优势提取首图、草稿与已存引用保护和最终�
   await expect(modal.locator('.preview img')).toHaveAttribute('src', uploaded)
   await button('保存').click()
   await expect(modal).not.toBeVisible()
-  await page.getByText('新增优势').click()
+  await page.getByRole('button', { name: '新增优势' }).click()
   await modal.getByLabel('标题').fill('跨境交付')
   await markdown.fill('全程跟踪\n\n![检查](/assets/inspection.webp)\n\n**人工核对**')
   await markdown.evaluate((el: HTMLTextAreaElement) => {

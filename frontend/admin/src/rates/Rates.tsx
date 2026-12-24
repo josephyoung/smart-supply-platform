@@ -78,8 +78,8 @@ export default function Rates({ selected, select, manage }: Props) {
         />
         {tab === 'prices' && (
           <>
-            <div className="toolbar">
-              <div className="tools models">
+            <div className="toolbar referenceTools">
+              <div className="models">
                 <label htmlFor="model">型号</label>
                 <Select
                   id="model"
@@ -90,15 +90,13 @@ export default function Rates({ selected, select, manage }: Props) {
                   options={groups}
                   onChange={select}
                 />
-                <LinkButton disabled={!product} onClick={() => manage(product.name)}>
-                  管理型号 <RightOutlined aria-hidden />
-                </LinkButton>
               </div>
-              <div className="tools">
-                <Button type="primary" disabled={!rows?.length} onClick={() => setModal('manual')}>
-                  手动录入
-                </Button>
-              </div>
+              <LinkButton disabled={!product} onClick={() => manage(product.name)}>
+                管理型号 <RightOutlined aria-hidden />
+              </LinkButton>
+              <Button type="primary" disabled={!rows?.length} onClick={() => setModal('manual')}>
+                手动录入
+              </Button>
             </div>
             {!product && directory.data && <Empty description="请先在商品与报价管理中启用型号" />}
             <Feedback result={refs} />
@@ -193,8 +191,7 @@ export default function Rates({ selected, select, manage }: Props) {
         )}
         {tab === 'rules' && (
           <>
-            <div className="toolbar">
-              <h2>区域管理</h2>
+            <div className="toolbar endTools">
               <Button onClick={() => setModal('new')}>新增区域</Button>
               <Button type="primary" disabled={!rules.data} onClick={() => setModal('rules')}>
                 编辑区域

@@ -116,14 +116,11 @@ export default function CollectionCenter({ sku }: { sku: string }) {
                   {enabled ? '暂停全局定时后，' : '单项设置已保留，'}手动采集和已入队任务仍可继续。
                 </div>
               </div>
-              <Button onClick={() => setToggle(config)}>
-                {enabled ? '暂停全部定时' : '恢复全部定时'}
-              </Button>
+              <Button onClick={() => setToggle(config)}>{enabled ? '暂停' : '恢复'}</Button>
             </div>
           )}
           <div className="toolbar">
             <KindFilter value={filter} onChange={select} plans={plans} />
-            <span className="quiet">北京时间</span>
           </div>
           <div className="planHint quiet">
             汇率开关仅控制定时。区域和来源停用后无法手动采集。{warning}
@@ -158,7 +155,7 @@ export default function CollectionCenter({ sku }: { sku: string }) {
                 ),
               },
               {
-                title: '下次到期（北京）',
+                title: '下次到期（北京时间）',
                 render: (p) =>
                   !p.data.enabled
                     ? '—'
@@ -202,7 +199,7 @@ export default function CollectionCenter({ sku }: { sku: string }) {
                 render: (p) => (
                   <div className="actions">
                     <LinkButton disabled={locked} onClick={() => edit(p)}>
-                      编辑计划
+                      编辑
                     </LinkButton>
                     <LinkButton onClick={() => records(p)}>记录</LinkButton>
                   </div>

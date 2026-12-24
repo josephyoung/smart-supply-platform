@@ -33,7 +33,7 @@ test('来源管理、预览失败离页恢复、按最新配置重试，仅跟�
   await page.getByRole('link', { name: '采集中心' }).click()
   const launch = page.getByRole('button', { name: '立即采集 · ' + name })
   await expect(launch).toBeDisabled()
-  await row(name).getByText('编辑计划').click()
+  await row(name).getByText('编辑', { exact: true }).click()
   await modal.getByLabel('采集间隔').fill('92')
   const frequency = page.waitForRequest(
     (r) => r.method() === 'PATCH' && r.url().includes('/admin/news-sources/'),
@@ -57,7 +57,7 @@ test('来源管理、预览失败离页恢复、按最新配置重试，仅跟�
   expect(first).toBeTruthy()
   await expect(modal).not.toBeVisible()
   await page.getByRole('link', { name: '企业看板' }).click()
-  await expect(page.getByText('新增活动')).toBeVisible()
+  await expect(page.getByRole('button', { name: '新增活动' })).toBeVisible()
   await page.getByRole('link', { name: '采集中心' }).click()
   await tab('执行记录')
   await expect(row(name)).toContainText('采集超时', { timeout: 14000 })

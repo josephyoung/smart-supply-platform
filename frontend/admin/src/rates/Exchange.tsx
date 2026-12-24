@@ -44,9 +44,11 @@ export function Exchange({ day, updated }: { day: string; updated: () => void })
           </div>
           <div className="tools">
             <Button type="link" onClick={() => setModal('history')}>
-              汇率记录
+              记录
             </Button>
-            <Button onClick={() => setModal('edit')}>编辑</Button>
+            <Button type="link" onClick={() => setModal('edit')}>
+              编辑
+            </Button>
           </div>
           {modal === 'edit' && <FxForm initial={data} close={close} done={done} />}
           {modal === 'history' && <FxHistory day={day} close={close} />}
