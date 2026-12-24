@@ -1,1 +1,1 @@
-结束前确认所有条目都直接属于本来源和时间范围。若 citations 中 read=false，核对提交地址与实际读过的官方正文是否一致。需要更正才重交条目。确认发布时间依据、原图出处，纯文字稿允许选用 themes 中的相关示意图。已完成就清空 continuation 并提交 more=false、final=true。有明确的未完成事项才留下本来源的具体续查入口。
+确认本轮原文、时间和配图。read=true 只表示链接已读，要求官方原文时需核实发布主体，媒体转述不能替代。read=false 时核对实际读过的地址。需要更正才重交。已核实范围内无新稿可正常结束。未补齐的检索缺口请保留 more=true 和具体续查入口，已完成就清空 continuation 并提交 more=false、final=true。

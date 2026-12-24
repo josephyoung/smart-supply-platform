@@ -151,7 +151,7 @@ def test_scheduled_news_keeps_its_own_queue_slot_and_priority(api, monkeypatch):
     assert ok(api.get("/admin/runs/" + history))["state"] == "queued"
 
 
-def test_cross_midnight_preserves_exact_interval_and_day_precision(api):
+def test_cross_midnight_overlaps_one_interval_and_keeps_date_precision(api):
     end = datetime.fromisoformat("2026-12-23T00:30:00+08:00")
     job = {"version": 1, "prompt_version": 1}
     rule = {"id": "industry", "scan_version": 1, "prompt_scan_version": 1, "interval_minutes": 120}
@@ -170,20 +170,114 @@ def test_cross_midnight_preserves_exact_interval_and_day_precision(api):
         )
         span = news_collection.window(conn, {**job, "started": end}, rule)["window"]
         assert span["since"] == previous["window"]["until"]
-        assert news_collection.latest_since(
-            conn, job, rule, end + timedelta(days=2)
-        ) == datetime.fromisoformat("2026-12-25T00:00:00+08:00")
+        assert span["overlap_since"] == previous["window"]["since"]
+        later = news_collection.incremental_window(conn, job, rule, end + timedelta(days=2))
+        assert later["since"] == "2026-12-25T00:00:00+08:00" and "overlap_since" not in later
     items = [
         article(1, published_at="2026-12-22T14:29:59Z"),
         article(2, published_at="2026-12-22T14:30:00Z"),
         article(3, published_on="2026-12-23"),
         article(4, published_at="2026-12-23T00:30:01+08:00"),
         article(5, published_on="2026-12-21"),
+        article(6, published_at="2026-12-22T12:29:59Z"),
+        article(7, published_at="2026-12-22T12:30:00Z"),
     ]
     report = news_agent.SourcedBulletin(items=items)
     news_collection.apply_window(report, span)
-    assert [row.title for row in report.items] == ["Story 2", "Story 3"]
+    assert [row.title for row in report.items] == ["Story 1", "Story 2", "Story 3", "Story 7"]
     assert len(report.excluded) == 3
+    assert news_collection.feed_in_window(span, "Tue, 22 Dec 2026 12:30:00 GMT")
+    assert not news_collection.feed_in_window(span, "Tue, 22 Dec 2026 12:29:59 GMT")
+
+
+def test_late_article_reaches_public_once_and_preserves_manual_edits(api, monkeypatch):
+    with db() as conn:
+        cutoff = conn.execute("SELECT now() - interval '4 hours' AS t").fetchone()["t"]
+        old = {"since": (cutoff - timedelta(hours=4)).isoformat(), "until": cutoff.isoformat()}
+        conn.execute("UPDATE news_source SET interval_minutes=240 WHERE id='industry'")
+        conn.execute(
+            """INSERT INTO run(kind,target,version,state,started,result)
+            VALUES ('news','industry',1,'done',%s,%s)""",
+            (cutoff, as_json({"window": old})),
+        )
+
+    late = article("late", published_at=(cutoff - timedelta(hours=3)).isoformat())
+    calls = []
+
+    def model(skill, context):
+        calls.append(context)
+        return pi.Report({"items": [late], "more": len(calls) == 1}, pages={late["url"]: "original"})
+
+    monkeypatch.setattr(pi, "run", model)
+    job = execute(api)
+    assert job["result"]["added"] == 1
+    assert datetime.fromisoformat(calls[0]["window"]["since"]) == cutoff
+    assert datetime.fromisoformat(calls[0]["window"]["overlap_since"]) == cutoff - timedelta(hours=4)
+    public = ok(api.get("/v1/news"))
+    assert public["total"] == 1
+    path = "/admin/news/" + str(public["items"][0]["id"])
+    before = ok(api.get(path))
+    updated = ok(api.patch(path, json={"expected_version": before["version"], "title": "人工修改"}))
+    ok(api.put(path + "/visibility", json={"expected_version": updated["version"], "visible": False}))
+    retry = ok(api.post("/admin/runs/" + job["id"] + "/retry"))["job_id"]
+    assert worker.once()
+    repeated = ok(api.get("/admin/runs/" + retry))["result"]
+    assert repeated["window"] == {**job["result"]["window"], "mode": "resume"}
+    assert calls[1]["known_articles"][0]["url"] == late["url"]
+    assert repeated["added"] == 0 and repeated["duplicates"] == 1
+    assert ok(api.get(path))["title"] == "人工修改"
+    assert ok(api.get("/v1/news"))["total"] == 0
+    assert len(calls) == 2
+
+
+def test_degraded_search_is_distinct_from_empty_and_does_not_force_a_retry(api, monkeypatch):
+    limited = {
+        "tool": "web_search",
+        "providers": ["primary"],
+        "unreturned_providers": ["backup"],
+        "partial_error_codes": ["search_rate_limited"],
+    }
+    healthy = {"tool": "web_search", "providers": ["backup"], "result_count": 2}
+    row = article("verified")
+    turns = iter(
+        [
+            pi.Report({"items": [], "more": False}, calls=[limited]),
+            pi.Report({"items": [row], "more": False}, calls=[limited], pages={row["url"]: "original"}),
+            pi.Report({"items": [], "more": False}, calls=[limited, healthy]),
+            pi.Report(
+                {"items": [], "more": False},
+                calls=[
+                    healthy,
+                    {
+                        "tool": "fetch_content",
+                        "error": True,
+                        "failed_urls": ["https://publisher.example/list"],
+                    },
+                ],
+            ),
+            pi.Report(
+                {"items": [], "more": False},
+                calls=[{"tool": "web_search", "error": True, "error_code": "search_rate_limited"}],
+            ),
+        ]
+    )
+    monkeypatch.setattr(pi, "run", lambda *args: next(turns))
+    for added in (0, 1):
+        job = execute(api)
+        result = job["result"]
+        assert job["state"] == "done" and result["outcome"] == "partial"
+        assert result["reason"] == "rate_limited" and result["added"] == added
+        assert result["window"]["since"] == f"{today()}T00:00:00+08:00"
+        assert ok(api.get("/admin/runs"))["items"][0]["result"] == result
+        assert not worker.claim()
+    recovered = execute(api)["result"]
+    assert recovered["outcome"] == "complete" and recovered["added"] == 0
+    assert recovered["window"]["since"] == result["window"]["until"]
+    unread = execute(api)["result"]
+    assert unread["outcome"] == "partial" and unread["reason"] == "incomplete_scan"
+    unavailable = execute(api)
+    assert unavailable["state"] == "failed" and unavailable["result"]["reason"] == "rate_limited"
+    assert ok(api.get("/v1/news"))["total"] == 1
 
 
 def test_same_original_can_gain_precision_while_owner_edits_and_visibility_survive(api, monkeypatch):

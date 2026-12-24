@@ -59,7 +59,8 @@ function registerResultLinks(pi: ExtensionAPI) {
     const excerpt = Math.max(0, Math.min(150, Math.floor(12000 / count) - 100));
     const lines = [JSON.stringify({ responseId: data.responseId, fetchId: data.fetchId })];
     for (const [index, query] of data.queries.entries()) {
-      lines.push(`queryIndex=${index} ${query.query}`);
+      const via = query.providers?.join(",") || query.provider;
+      lines.push(`queryIndex=${index} ${query.query}` + (via ? " [" + via + "]" : ""));
       if (query.error) lines.push("本次搜索未完成");
       for (const hit of query.results ?? []) {
         if (!URL.canParse(hit.url)) continue;
@@ -258,10 +259,18 @@ export default function research(pi: ExtensionAPI) {
       // pi-web-access can succeed with only one of the requested indexes.
       // Keep partial coverage visible to Pi even when the answer was truncated.
       const chosen = event.input?.provider;
-      const requested = chosen && chosen !== "auto" ? chosen : defaults;
-      if (data?.queries?.length && Array.isArray(requested)) {
-        const returned = new Set(data.queries.flatMap(q => q.error ? [] : q.providers ?? (q.provider ? [q.provider] : [])));
-        const missing = requested.filter(p => !returned.has(p));
+      const requested = typeof chosen === "string" && chosen.includes(",")
+        ? chosen.split(",").map(p => p.trim())
+        : chosen && chosen !== "auto" ? chosen : defaults;
+      if (data?.queries?.length && Array.isArray(requested) && requested.length) {
+        // A provider succeeding on one query does not cover its siblings.
+        const byQuery = new Map<string, Set<string>>();
+        for (const q of data.queries) {
+          const returned = byQuery.get(q.query) ?? new Set<string>();
+          if (!q.error) for (const p of q.providers ?? (q.provider ? [q.provider] : [])) returned.add(p);
+          byQuery.set(q.query, returned);
+        }
+        const missing = requested.filter(p => [...byQuery.values()].some(group => !group.has(p)));
         if (missing.length) {
           content.push({ type: "text", text: "本次未返回结果的检索渠道：" + missing.join(", ") });
           structuredContent = { ...data, unreturnedProviders: missing };

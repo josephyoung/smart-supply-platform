@@ -284,7 +284,9 @@ def run_view(row):
         return row
     data["pending_count"] = len(data.get("unresolved") or [])
     data["has_continuation"] = bool((data.get("continuation") or "").strip())
-    if data.get("outcome") == "partial":
+    if data.get("error_code") == "search_rate_limited" or data.get("reason") == "search_rate_limited":
+        data["reason"] = "rate_limited"
+    elif data.get("outcome") == "partial":
         if data.get("reason") and not data.get("error_code") and data["reason"] != "incomplete_scan":
             data.setdefault("agent_reason", data["reason"])
         # Preserve technical failures that the existing console can describe.

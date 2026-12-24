@@ -61,7 +61,7 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 | `SUPPLY_WORKERS` | 每个常驻进程并发的调查数，正整数，默认 3，多进程叠加。按模型和检索服务的并发额度配置 |
 | `PI_WEB_PROXY` | Windows 检测到系统 HTTPS 代理为本机无密码代理且已安装 curl 时，Pi 搜索和读页沿用该连接。可指定受信任的代理地址或设为 direct 禁用自动检测。模型服务不经过插件代理。服务器未指定时按本机网络访问 |
 | `PI_REMOTE_READER` | 未设置时按 Skill 的 `web-search.json` 执行。读正文时，参考价、资讯可回退到 Parallel MCP 和 Jina，汇率可回退到 Jina。设为 0 仅用直接读取，设为 1 为未启用备用通道的任务补充 Jina。raw 只直读原站。备用服务会收到公开网址，请勿在任务中提供内部网址、密钥或带签名的链接 |
-| 联网配置 | [插件通用设置](.pi/web-search.json) 和 [搜索渠道](.pi/skills/search/web-search.json) 由每次任务读取。默认可使用 Keenable、Exa、Parallel MCP。公共服务可能限流。可配置 `EXA_API_KEY`、`KEENABLE_API_KEY`、`PARALLEL_API_KEY`。可选 OpenAI 搜索使用独立的 `PI_OPENAI_SEARCH_API_KEY`，模型由 `PI_OPENAI_SEARCH_MODEL` 指定。推理密钥不会自动用于联网 |
+| 联网配置 | 三类采集共用 `pi-web-access`、[插件通用设置](.pi/web-search.json) 和 [搜索渠道](.pi/skills/search/web-search.json)。汇率和参考价保留并行查询。[资讯采集](.pi/skills/industry-news/web-search.json) 默认用插件的顺序回退，未配密钥时先用 Keenable，空结果、限流或网络异常时依次尝试 Parallel MCP、Exa 等。可配置 `EXA_API_KEY`、`KEENABLE_API_KEY`、`PARALLEL_API_KEY`。可选 OpenAI 搜索使用独立的 `PI_OPENAI_SEARCH_API_KEY`，模型由 `PI_OPENAI_SEARCH_MODEL` 指定。推理密钥不会自动用于联网 |
 
 ## 管理端接入 Pi 联网任务
 
@@ -100,12 +100,14 @@ Pi 可用 `source_check` 追溯一条说法的来源，插件提供原文位置�
 | 触发方式 | 后端实际范围 | 如何检查 |
 |---|---|---|
 | 首次采集、切换来源或更换采编要求 | 从北京时间当天零点至本次任务开始时刻 | `result.window.mode=incremental`，`since` 是零点 |
-| 日常定时或手动采集 | 接上同一来源上次正式增量任务的截止时间。跨零点保留相邻采集周期的尾段，长时间停机后从当天开始 | 上一轮 `until` 等于本轮 `since`。没有新消息也能正常完成，`added=0` |
+| 日常定时或手动采集 | 接上同一来源上次有效增量进度，同轮补查最多一个采集周期内迟收录的原文。长时间停机后从当天开始 | `since` 表示新增起点，若有 `overlap_since`，则从该时刻起补查。正常无新增为 `outcome=complete` 且 `added=0` |
 | 预览 | 读取当前进度，不上架、不写稿、不推进正式进度 | `POST /admin/news-runs` 传 `{"source_id":"industry","preview":true}` |
 | 主动补历史 | 在本次请求中明确传 `backfill_days`。例如传 3 即今天和前两个自然日 | `mode=backfill`。回补独立排队，常规任务优先。相同的待处理请求合并 |
 | 重试某次任务 | `POST /admin/runs/{id}/retry` 仅恢复指定任务的时间范围与未核实线索。来源或采编要求已改变时返回 409 | `mode=resume`，`result.retry_of` 指向原任务。不会把旧进度带到下轮定时任务 |
 
-例如 09:47 已收到有效稿件，另有一页未核实，11:47 的常规任务仍查 09:47 到 11:47 的新消息。上轮剩余问题可在该任务点“重试”。整轮执行失败时不会推进进度。手动回补也不会挤掉增量任务。跨天的首发时刻按时区换算，只有来源日期的稿件按自然日核实及去重。已有文章依然按发布时间展示，采集时间单独保存。
+例如每 4 小时一轮，上次截至 03:48，本轮到 07:48。新增从 03:48 开始，补查最早到前一天 23:48，沿用原有去重和人工编辑保护。跨天按发布时间的时区换算，只有日期的稿件按自然日核实，采集时间单独保存。
+
+持续检索受限时，已核实的内容照常保存。任务详情保留原始错误代码，管理端通过已有的 `partial`、`rate_limited` 或 `incomplete_scan` 显示情况。整轮失败或部分完成且没有接收稿件时不推进进度。单个网址失败后已通过其他入口核实时，Pi 可以正常结束本轮。
 
 **任务结果**　`state` 表示任务进程状态，`result.outcome` 表示覆盖范围。部分完成时保留已入库稿件，`reason` 为可识别的状态码，Pi 的说明在 `agent_reason`。查看 `pending_count`、`has_continuation`、`unresolved`、`repair_error` 和 `continuation_stopped` 可区分待核链接、剩余目录、补正失败或预算耗尽。仍有目录待查时，已发现但遗漏的条目可以是 0。RSS 中有明确日期且超出本次范围的条目计入 `feed_outside_window`，不会反复消耗模型调用。
 

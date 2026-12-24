@@ -164,13 +164,17 @@ def receipt(report, event, args):
             for name in (q.get("providers") or [q.get("provider")])
             if name
         ]
-        if missing := data.get("unreturnedProviders"):
+        missing = data.get("unreturnedProviders")
+        if missing:
             call["unreturned_providers"] = missing
-            # The plugin appends failures of individual providers to otherwise
-            # successful answers. Retain only technical codes, never response text.
+        # A batch can also contain successful queries alongside a failed one
+        # when the plugin chooses the provider automatically.
+        if missing or any(q.get("error") for q in queries):
             codes = set()
             for query in queries:
-                diagnostic = (query.get("answer") or "").partition("## Provider errors")[2]
+                diagnostic = str(
+                    query.get("error") or (query.get("answer") or "").partition("## Provider errors")[2]
+                )
                 if re.search(r"\b429\b|rate[ _-]?limit|quota", diagnostic, re.IGNORECASE):
                     codes.add("search_rate_limited")
                 elif re.search(r"timeout|timed out", diagnostic, re.IGNORECASE):
@@ -179,8 +183,8 @@ def receipt(report, event, args):
                     codes.add("network_error")
                 elif match := re.search(r"\b(?:HTTP|error)\s+([45]\d\d)\b", diagnostic, re.IGNORECASE):
                     codes.add("http_" + match[1])
-            if codes:
-                call["partial_error_codes"] = sorted(codes)
+            if any(not q.get("error") for q in queries):
+                call["partial_error_codes"] = sorted(codes) or ["incomplete_scan"]
         call["result_count"] = sum(len(q.get("results") or []) for q in queries)
         call["truncated"] = bool((result.get("details") or {}).get("truncated"))
         call["error"] |= not any(not q.get("error") for q in queries)

@@ -260,6 +260,16 @@ test("Pi sees missing search channels even when another channel returns hits", (
   assert.deepEqual(result.structuredContent.unreturnedProviders, ["parallel-mcp"]);
   assert.ok(result.content.some(item => item.text.includes("parallel-mcp")));
   assert.equal(hooks.tool_result({...event, input: {provider:"keenable"}}).structuredContent, data);
+  const split = {queries:[
+    { query:"first", provider:"keenable", results:[] },
+    { query:"first", provider:"parallel-mcp", results:[] },
+    { query:"second", providers:["keenable"], results:data.queries[0].results },
+  ]};
+  const explicit = hooks.tool_result({...event, input:{provider:"keenable,parallel-mcp"}, structuredContent:split});
+  assert.deepEqual(explicit.structuredContent.unreturnedProviders,["parallel-mcp"]);
+  assert.match(explicit.content[0].text,/second \[keenable\]/);
+  split.queries.push({query:"second",provider:"parallel-mcp",results:[]});
+  assert.equal(hooks.tool_result({...event,structuredContent:split}).structuredContent,split);
 });
 
 test("truncated results retain every query and Pi can open selected references together", async () => {

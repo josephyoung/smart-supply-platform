@@ -209,7 +209,8 @@ def test_skill_fetch_routes_reload_and_preserve_operator_opt_out(monkeypatch, tm
     runtime.environment(tmp_path, skill="fx-rate")
     assert json.loads(config.read_text())["fetchRouting"]["providers"] == ["http", "jina"]
     runtime.environment(tmp_path, skill="industry-news")
-    assert json.loads(config.read_text())["fetchRouting"]["providers"] == [
+    news_config = json.loads(config.read_text())
+    assert news_config["fetchRouting"]["providers"] == [
         "http",
         "parallel-mcp",
         "jina",
@@ -231,6 +232,37 @@ def test_skill_fetch_routes_reload_and_preserve_operator_opt_out(monkeypatch, tm
     monkeypatch.setenv("PI_REMOTE_READER", "0")
     runtime.environment(tmp_path, skill="new-source")
     assert not json.loads(config.read_text())["fetchRouting"]["allowRemoteHostedProviders"]
+
+
+def test_news_uses_plugin_fallback_without_fanning_out_every_query(monkeypatch, tmp_path):
+    for name in (*runtime.REQUIRED.values(), *runtime.OPTIONAL, "PI_OPENAI_SEARCH_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    env = {}
+    config = runtime.web_settings("industry-news", env)
+    assert "searchProvider" not in config and "provider" not in config
+    assert "SUPPLY_WEB_PROVIDERS" not in env
+    routing = config["searchRouting"]
+    assert routing["providers"][:3] == ["keenable", "parallel-mcp", "exa"]
+    assert {"quota", "network", "empty", "domain-miss"} <= set(routing["fallbackOn"])
+    monkeypatch.setenv("BRAVE_API_KEY", "test-only")
+    assert runtime.web_settings("industry-news", {})["searchRouting"]["providers"][0] == "brave"
+    for skill in ("fx-rate", "gpu-reference-price"):
+        assert "exa" in runtime.web_settings(skill, {})["searchProvider"]
+
+
+def test_automatic_search_keeps_partial_quota_receipt_without_exposing_error_body():
+    report = pi.Report({})
+    data = {
+        "queries": [
+            {"provider": "primary", "results": [{"url": URL}]},
+            {"error": "HTTP 429 quota exceeded. Private diagnostic."},
+        ]
+    }
+    receipts.receipt(report, {"toolName": "web_search", "result": {"structuredContent": data}}, {})
+    call = report.calls[0]
+    assert call["partial_error_codes"] == ["search_rate_limited"]
+    assert not call["error"] and call["result_count"] == 1
+    assert "Private diagnostic" not in str(call)
 
 
 def test_search_channels_and_partial_failure_are_reported(monkeypatch, tmp_path):

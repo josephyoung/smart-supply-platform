@@ -82,7 +82,11 @@ def web_settings(skill, env):
         chosen = available(selected if isinstance(selected, list) else [selected])
         if not chosen or not routing["providers"]:
             raise ResearchError("no_search_provider")
-        if isinstance(selected, list):
+        if selected == "auto":
+            # pi-web-access uses searchRouting only when no default provider key
+            # is present. Even a literal "auto" would bypass the configured route.
+            config.pop("searchProvider", None)
+        elif isinstance(selected, list):
             config["searchProvider"] = chosen
             env["SUPPLY_WEB_PROVIDERS"] = json.dumps(chosen)
         if "OPENAI_API_KEY" in env:

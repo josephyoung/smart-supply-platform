@@ -20,15 +20,17 @@ from app.storage.db import db, lock, many, one
 BJ = ZoneInfo("Asia/Shanghai")
 
 
-def latest_since(conn, job, rule, end):
-    """Read the last live cutoff, never a historical cursor or its date range."""
+def incremental_window(conn, job, rule, end):
+    """Keep the live cursor, with one bounded overlap for late indexing."""
     last = one(
         conn,
-        """SELECT result->'window'->>'until' AS cutoff FROM run
+        """SELECT result->'window' AS span FROM run
         WHERE kind='news' AND target=%s AND version BETWEEN %s AND %s
         AND prompt_version BETWEEN %s AND %s AND state='done' AND NOT preview
         AND news_backfill_days IS NULL AND news_retry_of IS NULL
-        AND result->'window' ? 'since'
+        AND result->'window' ? 'since' AND result->'window' ? 'until'
+        AND (result->>'outcome' IS DISTINCT FROM 'partial'
+             OR coalesce(result->>'accepted','0') <> '0')
         ORDER BY started DESC LIMIT 1""",
         (
             rule["id"],
@@ -39,13 +41,27 @@ def latest_since(conn, job, rule, end):
         ),
     )
     midnight = end.replace(hour=0, minute=0, second=0, microsecond=0)
-    if last and last["cutoff"]:
-        prior = datetime.fromisoformat(last["cutoff"]).astimezone(BJ)
-        # Keep the crossing-midnight interval, without replaying a long outage.
-        earliest = midnight - min(timedelta(minutes=rule["interval_minutes"]), timedelta(days=1))
-        if earliest <= prior <= end:
-            return prior
-    return midnight
+    since = start = midnight
+    if last:
+        previous = last["span"]
+        cutoff = datetime.fromisoformat(previous["until"]).astimezone(BJ)
+        period = timedelta(minutes=rule["interval_minutes"])
+        # A missed scan across midnight must not drop the previous evening.
+        earliest = midnight - min(2 * period, timedelta(days=1))
+        if earliest <= cutoff <= end:
+            since = cutoff
+            # Quick manual refreshes must neither shrink the overlap nor extend
+            # it before the first scan of this source and instruction version.
+            prior_start = previous.get("overlap_since") or previous["since"]
+            start = max(datetime.fromisoformat(prior_start).astimezone(BJ), cutoff - period, earliest)
+    return {
+        "mode": "incremental",
+        "timezone": "Asia/Shanghai",
+        "from": start.date().isoformat(),
+        "since": since.isoformat(),
+        "until": end.isoformat(),
+        **({"overlap_since": start.isoformat()} if start < since else {}),
+    }
 
 
 def window(conn, job, rule):
@@ -68,14 +84,7 @@ def window(conn, job, rule):
             "until": end.isoformat(),
         }
     else:
-        since = latest_since(conn, job, rule, end)
-        span = {
-            "mode": "incremental",
-            "timezone": "Asia/Shanghai",
-            "from": since.date().isoformat(),
-            "since": since.isoformat(),
-            "until": end.isoformat(),
-        }
+        span = incremental_window(conn, job, rule, end)
     first = date.fromisoformat(span["from"])
     last = datetime.fromisoformat(span["until"])
     known = many(
@@ -108,9 +117,10 @@ def within_window(span, instant=None, day=None):
     start = date.fromisoformat(span["from"])
     end = datetime.fromisoformat(span["until"])
     if instant and instant.tzinfo is not None:
+        boundary = span.get("overlap_since") or span.get("since")
         since = (
-            datetime.fromisoformat(span["since"])
-            if span.get("since")
+            datetime.fromisoformat(boundary)
+            if boundary
             else datetime.combine(start, datetime.min.time(), BJ)
         )
         return since <= instant <= end
@@ -433,6 +443,22 @@ def store_item(conn, job, item, files, feed):
     )
 
 
+def search_issue(result):
+    """Report transport gaps, never decide whether an article is relevant."""
+    searches = [c for c in result.get("calls", []) if c["tool"] == "web_search"]
+    if searches and all(
+        c.get("error_code") == "search_rate_limited"
+        or "search_rate_limited" in c.get("partial_error_codes", [])
+        for c in searches
+    ):
+        return "search_rate_limited"
+    if searches and all(c.get("error") or c.get("partial_error_codes") for c in searches):
+        return "incomplete_scan"
+    if result.get("unread_urls") and not result.get("read_urls"):
+        return "incomplete_scan"
+    return None
+
+
 def finish(conn, job, result, assets, feed):
     result.setdefault("items", [])
     result.setdefault("duplicates", 0)
@@ -467,6 +493,12 @@ def finish(conn, job, result, assets, feed):
     valid = len(result["items"]) if job["preview"] else len(result["article_ids"])
     result["accepted"] = valid
     result["outcome"] = "complete"
+    issue = search_issue(result)
+    if issue and result.get("error_code") in (None, "research_unavailable"):
+        result["error_code"] = issue
+        # Keep verified articles. A degraded search must not look identical
+        # to a clean, empty scan, nor start a second paid run by itself.
+        result["outcome"] = "partial"
     if unfinished:
         result["outcome"] = "partial" if valid else "failed"
         if not valid:
@@ -487,7 +519,13 @@ def continuation_state(job, result, state, context):
         and result.get("more")
         and cursor
         and cursor != (context.get("continuation") or "").strip()
-        and (state == "failed" or result.get("request_followup") or result.get("interrupted"))
+        and (
+            result.get("request_followup")
+            or (
+                result.get("error_code") != "search_rate_limited"
+                and (state == "failed" or result.get("interrupted"))
+            )
+        )
     ):
         state = "queued"
 
