@@ -14,8 +14,7 @@ export default function Sources({ rows, refresh }: Props) {
   const { message } = App.useApp()
   return (
     <>
-      <div className="toolbar">
-        <h2>资讯来源</h2>
+      <div className="toolbar endTools">
         <Button type="primary" onClick={() => setEdit('new')}>
           新增来源
         </Button>

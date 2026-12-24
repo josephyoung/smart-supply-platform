@@ -226,7 +226,7 @@ test('修改汇率重算，手动覆盖，查价预览与正式任务，切回�
   await expect(client.getByText('$23,900.00')).toBeVisible()
   await expect(stock).toHaveText(expectedStock)
   await expect(page.getByText('录入交叉汇率')).toHaveCount(0)
-  await page.getByText('汇率记录').click()
+  await page.getByRole('button', { name: '记录', exact: true }).click()
   const chart = dialog.getByRole('img', { name: '美元兑人民币汇率曲线' })
   await expect(chart.locator('circle')).toHaveCount(2)
   for (const label of ['按月', '按年', '按日']) {

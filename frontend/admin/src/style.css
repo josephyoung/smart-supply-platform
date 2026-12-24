@@ -153,10 +153,6 @@ main {
   padding: 36px clamp(20px, 3.3vw, 52px) 48px;
   min-width: 0;
 }
-.workspace {
-  max-width: 1280px;
-  margin: auto;
-}
 .pageHead,
 .spread,
 .toolbar {
@@ -201,11 +197,24 @@ main {
   justify-content: flex-end;
   gap: 0;
 }
-.toolbar .search {
-  width: min(320px, 100%);
+.toolbar.endTools {
+  justify-content: flex-end;
+  gap: 8px;
 }
-.toolbar .ant-select {
-  min-width: 140px;
+.toolbar .search {
+  flex: 1;
+  min-width: 0;
+}
+.rowActions .actions,
+.ant-table .planActions {
+  flex-wrap: nowrap;
+  width: max-content;
+}
+.rowActions .actions {
+  margin-left: auto;
+}
+.ant-table .rowActions .ant-btn {
+  white-space: nowrap;
 }
 .quiet,
 .muted,
@@ -436,9 +445,10 @@ main {
     padding-inline: 8px;
   }
 }
-@media (max-width: 850px) {
+@media (max-width: 1023px) {
   .layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
   }
   .sidebar {
     position: static;
@@ -491,7 +501,7 @@ main {
     padding: 12px;
   }
   .toolbar .search {
-    width: 100%;
+    flex-basis: 100%;
   }
   .toolbar > .actions {
     margin-left: auto;
@@ -533,9 +543,6 @@ main {
   }
   .pageHead {
     gap: 4px;
-  }
-  .toolbar .ant-select {
-    min-width: 118px;
   }
   .cardList {
     padding: 8px;
@@ -602,16 +609,18 @@ main {
   font-weight: 720;
 }
 .models {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1;
-  min-width: min(100%, 320px);
+  min-width: 0;
 }
 .models label {
   font-weight: 600;
 }
 .models .modelSelect {
-  min-width: 140px;
   flex: 1;
-  max-width: 300px;
+  min-width: 0;
 }
 .prompt {
   background: var(--subtle);
@@ -635,14 +644,11 @@ details summary {
   color: var(--accent);
 }
 @media (max-width: 600px) {
-  .models .modelSelect {
-    min-width: 100px;
+  .referenceTools .models {
+    flex-basis: 100%;
   }
-  .models label {
-    width: 100%;
-  }
-  .models .ant-btn-link {
-    padding-inline: 2px;
+  .referenceTools .ant-btn-link {
+    padding-inline: 0;
   }
 }
 .centerPage .globalPlan {
@@ -662,8 +668,12 @@ details summary {
 .planActions {
   gap: 10px;
 }
-.centerPage .toolbar .search {
-  width: min(205px, 100%);
+.runFilters {
+  flex: 1 1 min-content;
+}
+.runFilters .ant-input-affix-wrapper {
+  flex: 1;
+  min-width: 0;
 }
 .centerPage .ant-table-cell {
   overflow-wrap: anywhere;
@@ -679,7 +689,8 @@ details summary {
   .centerPage .planActions {
     justify-content: flex-end;
   }
-  .centerPage .toolbar .search {
-    width: 100%;
+  .runFilters,
+  .runFilters .ant-input-affix-wrapper {
+    flex-basis: 100%;
   }
 }

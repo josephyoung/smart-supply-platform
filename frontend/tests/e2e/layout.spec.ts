@@ -157,3 +157,34 @@ test('管理端桌面、平板与手机布局、键盘取消、长文本表单',
   await page.screenshot({ path: info.outputPath('company-editor.png') })
   await close()
 })
+
+test('后台工具栏在桌面和手机上保持相关操作同行', async ({ page }) => {
+  const sameLine = async (selector: string) => {
+    const centers = await page.locator(selector).evaluateAll((items) =>
+      items.map((item) => {
+        const box = item.getBoundingClientRect()
+        return box.top + box.height / 2
+      }),
+    )
+    expect(centers.length).toBeGreaterThan(1)
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2)
+  }
+  await page.setViewportSize({ width: 1024, height: 850 })
+  await page.goto('/console/#collection')
+  await page.getByRole('tab', { name: '执行记录' }).click()
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
+  await sameLine('.kindFilter button, .runFilters > *')
+  await fits(page)
+  await page.getByRole('link', { name: '商品与报价管理' }).click()
+  await expect(page.locator('tbody .actions').first()).toBeVisible()
+  await sameLine('tbody tr:first-child .actions button')
+  await fits(page)
+  await page.setViewportSize({ width: 390, height: 850 })
+  await page.getByRole('link', { name: '汇率与数据源管理' }).click()
+  await expect(page.getByRole('button', { name: '手动录入' })).toBeVisible()
+  await sameLine('.referenceTools button')
+  await page.getByRole('link', { name: '资讯管理' }).click()
+  await expect(page.getByRole('button', { name: '新增资讯' })).toBeVisible()
+  await sameLine('.newsFilters button')
+  await fits(page)
+})

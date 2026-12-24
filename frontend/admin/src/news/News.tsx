@@ -78,44 +78,41 @@ export default function News() {
       />
       {tab === 'list' && (
         <>
-          <div className="toolbar">
-            <div className="tools newsFilters">
-              <Select
-                aria-label="按分类筛选"
-                options={filters}
-                value={category}
-                onChange={(v) => {
-                  setPage(1)
-                  setCategory(v)
-                }}
-              />
-              <Select
-                aria-label="展示状态"
-                value={visibility}
-                onChange={(v) => {
-                  setPage(1)
-                  setVisibility(v)
-                }}
-                options={[
-                  { value: 'all', label: '全部状态' },
-                  { value: 'visible', label: '展示中' },
-                  { value: 'hidden', label: '已下架' },
-                ]}
-              />
-              <Button
-                onClick={() => {
-                  setOrder(order === 'asc' ? 'desc' : 'asc')
-                  setPage(1)
-                }}
-              >
-                发布时间 {order === 'desc' ? '↓' : '↑'}
-              </Button>
-            </div>
-            <div className="tools">
-              <Button type="primary" onClick={() => setDetail({ mode: 'create' })}>
-                新增资讯
-              </Button>
-            </div>
+          <div className="toolbar newsFilters">
+            <Select
+              aria-label="按分类筛选"
+              options={filters}
+              value={category}
+              onChange={(v) => {
+                setPage(1)
+                setCategory(v)
+              }}
+            />
+            <Select
+              aria-label="展示状态"
+              value={visibility}
+              onChange={(v) => {
+                setPage(1)
+                setVisibility(v)
+              }}
+              options={[
+                { value: 'all', label: '全部状态' },
+                { value: 'visible', label: '展示中' },
+                { value: 'hidden', label: '已下架' },
+              ]}
+            />
+            <Button
+              className="sortNews"
+              onClick={() => {
+                setOrder(order === 'asc' ? 'desc' : 'asc')
+                setPage(1)
+              }}
+            >
+              发布时间 {order === 'desc' ? '↓' : '↑'}
+            </Button>
+            <Button type="primary" onClick={() => setDetail({ mode: 'create' })}>
+              新增资讯
+            </Button>
           </div>
           {categories.error && <Feedback result={categories} />}
           <Feedback result={list} />

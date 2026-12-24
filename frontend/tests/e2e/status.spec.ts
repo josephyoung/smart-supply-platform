@@ -74,7 +74,7 @@ test('导入超大文件保留草稿，取消上传中的编辑不会污染新�
   })
   await page.goto('/console/#company')
   const modal = page.getByRole('dialog').last()
-  await page.getByText('新增资质').click()
+  await page.getByRole('button', { name: '新增资质' }).click()
   const markdown = modal.getByLabel('Markdown 原文')
   await markdown.fill('保留原文')
   await modal
@@ -85,7 +85,7 @@ test('导入超大文件保留草稿，取消上传中的编辑不会污染新�
   const received = page.waitForResponse((r) => r.url().endsWith('/admin/media'))
   await modal.locator('input[accept*="image"]').setInputFiles('../agent-backend/assets/inspection.webp')
   await modal.getByRole('button', { name: '取消' }).click()
-  await page.getByText('新增活动').click()
+  await page.getByRole('button', { name: '新增活动' }).click()
   await markdown.fill('另一份独立草稿')
   await page.evaluate(() => window.dispatchEvent(new Event('release-upload')))
   expect((await received).ok()).toBe(true)

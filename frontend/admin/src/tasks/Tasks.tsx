@@ -132,9 +132,8 @@ export function Tasks({
             setPage(1)
           }}
         />
-        <div className="tools">
+        <div className="tools runFilters">
           <Input
-            className="search"
             aria-label="查找任务目标"
             placeholder="查找任务目标"
             allowClear
@@ -157,8 +156,8 @@ export function Tasks({
             }}
           />
           <LinkButton onClick={reset}>重置</LinkButton>
-          <ActionButton busy={runs.loading} onClick={reload}>
-            刷新记录
+          <ActionButton type="link" size="small" busy={runs.loading} onClick={reload}>
+            刷新
           </ActionButton>
         </div>
       </div>

@@ -17,8 +17,7 @@ export default function Categories({ rows, preview, refresh, drill }: Props) {
   const [toggle, setToggle] = useState<Category>()
   return (
     <>
-      <div className="toolbar">
-        <h2>资讯分类</h2>
+      <div className="toolbar endTools">
         <Button type="primary" onClick={() => setEdit('new')}>
           新增分类
         </Button>

@@ -39,8 +39,12 @@ export default function Board() {
                   编辑
                 </Button>
               ) : (
-                <Button type="link" onClick={() => set({ section, mode: 'edit' })}>
-                  新增{entries[section]}
+                <Button
+                  type="link"
+                  aria-label={'新增' + entries[section]}
+                  onClick={() => set({ section, mode: 'edit' })}
+                >
+                  新增
                 </Button>
               )}
             </div>
