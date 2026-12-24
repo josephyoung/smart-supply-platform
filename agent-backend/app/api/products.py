@@ -10,7 +10,8 @@ from pydantic import Field, ValidationError, field_validator
 
 from app import contracts as res
 from app.domain import media
-from app.domain.prices import Money, adopted, current_quotes, money
+from app.domain.fx import effective
+from app.domain.prices import Money, current_quotes, money
 from app.storage.db import (
     DB,
     Form,
@@ -87,8 +88,21 @@ class Import(Form):
     content: str = Field(max_length=2_000_000)
 
 
-SELECT = """SELECT p.*,d.floor AS owner_floor_cny,d.retail AS platform_price_cny
-    FROM product p LEFT JOIN daily d ON p.sku=d.sku AND d.day=%s"""
+# The two prices change independently. A withdrawal is a dated decision, so it
+# must win over all earlier retail values, including after a floor-only import.
+SELECT = """SELECT p.*, f.floor AS owner_floor_cny, f.day AS owner_floor_day,
+                   r.retail AS platform_price_cny,
+                   CASE WHEN r.retail IS NOT NULL THEN r.day END AS platform_price_day
+    FROM product p CROSS JOIN (SELECT %s::date AS day) cutoff
+    LEFT JOIN LATERAL (
+        SELECT floor,day FROM daily WHERE sku=p.sku AND day<=cutoff.day AND floor IS NOT NULL
+        ORDER BY day DESC LIMIT 1
+    ) f ON true
+    LEFT JOIN LATERAL (
+        SELECT retail,day FROM daily WHERE sku=p.sku AND day<=cutoff.day
+          AND (retail IS NOT NULL OR retail_withdrawn)
+        ORDER BY day DESC LIMIT 1
+    ) r ON true"""
 
 
 def product(conn, sku, editing=False):
@@ -110,6 +124,7 @@ def show(row, admin=False):
         item["owner_floor_cny"] = money(row["owner_floor_cny"])
     else:
         item.pop("owner_floor_cny")
+        item.pop("owner_floor_day")
     return item
 
 
@@ -164,9 +179,10 @@ def create(body: Product, conn: DB):
 
 @admin.get("/products", response_model=res.Inventory)
 def products(conn: DB, q: str = "", offset: Offset = 0, limit: Limit = 100):
-    rows = many(conn, SELECT + " ORDER BY p.seq", (today(),))
+    day = today()
+    rows = many(conn, SELECT + " ORDER BY p.seq", (day,))
     return {
-        "day": today(),
+        "day": day,
         **paginate(
             [show(r, True) for r in rows if q.strip().casefold() in search_terms(r)],
             offset,
@@ -188,6 +204,9 @@ def update(sku: str, body: Edit, conn: DB):
     data.update(body.model_dump(exclude_unset=True, exclude={"expected_version"}))
     if row["owner_floor_cny"] is not None and data["owner_floor_cny"] is None:
         raise HTTPException(422, "floor_cannot_be_cleared")
+    # Stock and catalogue edits must not republish yesterday's floor as today's.
+    if "owner_floor_cny" not in body.model_fields_set:
+        data["owner_floor_cny"] = None
     saved = persist(conn, Product(**data), False)
     if saved["model_revision"] != row["model_revision"] and all(
         saved[k] == row[k] for k in ("unit", "brand", "specs")
@@ -212,9 +231,10 @@ def quote(sku: str, body: Quote, conn: DB):
 def platform_price(sku: str, body: Retail, conn: DB):
     check(product(conn, sku, True), body.expected_version)
     conn.execute(
-        """INSERT INTO daily(sku,day,retail) VALUES(%s,%s,%s)
-        ON CONFLICT(sku,day) DO UPDATE SET retail=excluded.retail""",
-        (sku, today(), body.platform_price_cny),
+        """INSERT INTO daily(sku,day,retail,retail_withdrawn) VALUES(%s,%s,%s,%s)
+        ON CONFLICT(sku,day) DO UPDATE SET retail=excluded.retail,
+            retail_withdrawn=excluded.retail_withdrawn""",
+        (sku, today(), body.platform_price_cny, body.platform_price_cny is None),
     )
     conn.execute("UPDATE product SET updated=now(),version=version+1 WHERE sku=%s", (sku,))
     return single(sku, conn)
@@ -274,7 +294,7 @@ def catalogue(
         matches.sort(
             key=lambda p: (p["platform_price_cny"] is None, (p["platform_price_cny"] or 0) * factor)
         )
-    fx = adopted(conn, day)
+    fx = effective(conn, day)
     selected = matches[offset : offset + limit]
     quotes = current_quotes(conn, [p["sku"] for p in selected], fx)
     latest = get(
@@ -283,7 +303,7 @@ def catalogue(
       (SELECT max(updated) FROM product WHERE active),
       (SELECT max(manual_price.updated) FROM manual_price JOIN product USING(sku,model_revision) WHERE active),
       (SELECT max(collected_at) FROM observation JOIN product USING(sku,model_revision) WHERE active),
-      (SELECT max(adopted) FROM fx WHERE day=%s)
+      (SELECT max(adopted) FROM fx WHERE day<=%s)
     ) AS changed""",
         (day,),
     )
@@ -299,7 +319,7 @@ def catalogue(
 @public.get("/v1/products/{sku}", response_model=res.Detail)
 def details(sku: str, conn: DB):
     row = get(conn, SELECT + " WHERE p.sku=%s AND active", (today(), sku))
-    fx = adopted(conn, today())
+    fx = effective(conn, today())
     refs = current_quotes(conn, [sku], fx)[sku]
     return {**card(row, refs), "references": refs, "fx": fx}
 

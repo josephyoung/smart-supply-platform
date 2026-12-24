@@ -278,13 +278,10 @@ def process_batch(jobs):
 
 
 def process_on_demand(jobs):
-    """Consume submitted requests with their currency dependencies, without polling timers."""
+    """Complete manual requests and look up missing crosses after a real adoption."""
     first = jobs[0]
     if first["preview"] or first["kind"] == "news":
         return process_batch(jobs)
-    if first["kind"] == "market":
-        with db() as conn:
-            ensure_market_rates(conn)
     process_batch(jobs)
     # The original currency may only be known after the first quotation arrives.
     with db() as conn:

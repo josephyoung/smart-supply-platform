@@ -605,9 +605,7 @@ def test_cross_lookup_does_not_replace_manual_rate_or_accept_wrong_pair(api, mon
         rates.collect({"day": day, "cross_currency": "ABC"})
 
 
-def test_market_rate_dependency_only_on_real_collection(api):
-    from app.storage.db import today
-
+def test_market_collection_never_bypasses_disabled_dollar_timer(api):
     enable(api)
     with db() as conn:
         conn.execute("UPDATE market_rule SET due=now()+interval '1 day'")
@@ -616,19 +614,13 @@ def test_market_rate_dependency_only_on_real_collection(api):
     worker.tick()
     with db() as conn:
         assert not conn.execute("SELECT 1 FROM run WHERE kind='fx'").fetchone()
-    # One real collection with no adopted rate shares a single USD/CNY lookup.
+    # A real collection still saves original prices without creating an FX task.
     ok(api.post("/admin/market-runs", json={"sku": "l4"}))
     worker.tick()
     worker.tick()
-    task = worker.claim()
-    assert task["kind"] == "fx" and task["target"] == today().isoformat()
     with db() as conn:
-        conn.execute(
-            "UPDATE run SET state='done',finished=clock_timestamp() WHERE id=%s", (task["id"],)
-        )
-    worker.tick()
-    with db() as conn:
-        assert len(conn.execute("SELECT 1 FROM run WHERE kind='fx'").fetchall()) == 1
+        assert conn.execute("SELECT 1 FROM run WHERE kind='market' AND NOT preview").fetchone()
+        assert not conn.execute("SELECT 1 FROM run WHERE kind='fx'").fetchone()
         assert not conn.execute("SELECT enabled FROM fx_schedule").fetchone()["enabled"]
 
 

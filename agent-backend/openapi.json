@@ -4333,6 +4333,19 @@
             ],
             "title": "Platform Price Cny"
           },
+          "platform_price_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Price Day",
+            "description": "当前对客价的录入日期。撤销后为空。"
+          },
           "global_reference_min_usd": {
             "anyOf": [
               {
@@ -4942,6 +4955,19 @@
               }
             ],
             "title": "Platform Price Cny"
+          },
+          "platform_price_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Price Day",
+            "description": "当前对客价的录入日期。撤销后为空。"
           },
           "global_reference_min_usd": {
             "anyOf": [
@@ -5609,6 +5635,24 @@
               }
             ],
             "title": "Run Id"
+          },
+          "carried_forward": {
+            "type": "boolean",
+            "title": "Carried Forward",
+            "description": "沿用最近汇率时为 true，实际日期见 source_day。",
+            "default": false
+          },
+          "source_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version",
+            "description": "沿用时的原记录版本。编辑当日汇率仍使用 version，首次写入为 0。"
           }
         },
         "type": "object",
@@ -7211,6 +7255,19 @@
             ],
             "title": "Platform Price Cny"
           },
+          "platform_price_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Price Day",
+            "description": "当前对客价的录入日期。撤销后为空。"
+          },
           "owner_floor_cny": {
             "anyOf": [
               {
@@ -7221,6 +7278,19 @@
               }
             ],
             "title": "Owner Floor Cny"
+          },
+          "owner_floor_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Floor Day",
+            "description": "当前底价的录入日期，仅货主可见。"
           }
         },
         "type": "object",
@@ -7396,6 +7466,19 @@
               }
             ],
             "title": "Adopted Rate"
+          },
+          "fx_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Day",
+            "description": "换算使用的美元汇率日期。各交叉汇率日期见 cross_rate.day。"
           },
           "fx_version": {
             "type": "integer",
@@ -8130,6 +8213,19 @@
               }
             ],
             "title": "Adopted Rate"
+          },
+          "fx_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Day",
+            "description": "换算使用的美元汇率日期。各交叉汇率日期见 cross_rate.day。"
           },
           "fx_version": {
             "type": "integer",

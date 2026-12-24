@@ -14,9 +14,27 @@ def at(day, clock):
 
 
 def adopted(conn, day):
+    """An exact business-day read for writes, scheduling and history."""
     row = one(conn, "SELECT * FROM fx WHERE day=%s ORDER BY version DESC LIMIT 1", (day,))
     if not row:
         return {"day": day, "rate": None, "version": 0}
+    return {**row, "rate": str(row["rate"])}
+
+
+def effective(conn, day):
+    """Serve the last known rate without creating an adoption for the requested day."""
+    row = one(conn, "SELECT * FROM fx WHERE day<=%s ORDER BY day DESC,version DESC LIMIT 1", (day,))
+    if not row:
+        return {"day": day, "rate": None, "version": 0}
+    if row["day"] < day:
+        # The edit form must target today, where the first write still expects v0.
+        row.update(
+            source_day=row["source_day"] or row["day"],
+            source_version=row["version"],
+            day=day,
+            version=0,
+            carried_forward=True,
+        )
     return {**row, "rate": str(row["rate"])}
 
 
@@ -120,8 +138,13 @@ def supplemental_rate(rates, currency, usd_cny):
 
 
 def daily_crosses(conn, day):
-    """Recover original precision for large JPY/KRW amounts from the same FX run."""
-    rows = many(conn, "SELECT * FROM cross_rate WHERE day=%s", (day,))
+    """Select each currency as of day, retaining its date and original precision."""
+    rows = many(
+        conn,
+        """SELECT DISTINCT ON (currency) * FROM cross_rate WHERE day<=%s
+        ORDER BY currency,day DESC""",
+        (day,),
+    )
     ids = {r["run_id"] for r in rows if r["origin"] == "auto" and r["run_id"]}
     if ids:
         sources = many(
@@ -164,14 +187,14 @@ def save(conn, job, rule, result):
         result["applied_crosses"] = [currency] if row else []
         return
     if result.get("status") != "quoted":
-        if rule["enabled"] and rule["misses"] < rule["max_retries"]:
-            conn.execute("""UPDATE fx_schedule SET misses=misses+1,
-                due=least(due,now()+retry_minutes*interval '1 minute') WHERE id""")
-        elif rule["enabled"]:
-            conn.execute(
-                "UPDATE fx_schedule SET misses=0,due=%s WHERE id",
-                (at(day + timedelta(days=1), rule["at_local"]),),
-            )
+        if not job["fx_scheduled"] or not rule["enabled"]:
+            return
+        retry = datetime.now(BEIJING) + timedelta(minutes=rule["retry_minutes"])
+        if rule["misses"] < rule["max_retries"] and retry.date() == day:
+            conn.execute("UPDATE fx_schedule SET misses=misses+1,due=%s WHERE id", (retry,))
+        else:
+            # The timer already reserved the next business date on submission.
+            conn.execute("UPDATE fx_schedule SET misses=0 WHERE id")
         return
     lock(conn, "fx")
     current = adopted(conn, day)
@@ -208,8 +231,10 @@ def save(conn, job, rule, result):
             updated.append(currency)
     result["applied_crosses"] = updated
     result["adopted"] = adopted(conn, day)
+    # A successful manual recovery may settle a pending retry. A manual lookup
+    # before the daily timer never moves that timer.
     conn.execute(
         """UPDATE fx_schedule SET last_day=%s,misses=0,
-        due=CASE WHEN enabled THEN %s END WHERE id""",
+        due=CASE WHEN enabled AND (misses>0 OR due<=now()) THEN %s ELSE due END WHERE id""",
         (day, at(day + timedelta(days=1), rule["at_local"])),
     )

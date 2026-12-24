@@ -5,10 +5,10 @@ from typing import Annotated
 from fastapi import HTTPException
 from pydantic import Field
 
-from app.domain.fx import adopted, daily_crosses
+from app.domain.fx import daily_crosses, effective
 from app.storage.db import as_json, many, one, today
 
-__all__ = ["Money", "Rate", "Region", "adopted", "current_quotes", "money", "regions", "require_day"]
+__all__ = ["Money", "Rate", "Region", "current_quotes", "money", "regions", "require_day"]
 
 Region = Annotated[str, Field(min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
 
@@ -192,7 +192,8 @@ def _quotes(conn, skus, fx, admin):
                 "status": status,
                 **displayed,
                 "adopted_rate": fx["rate"],
-                "fx_version": fx["version"],
+                "fx_day": (fx.get("source_day") or fx["day"]) if fx["rate"] else None,
+                "fx_version": fx.get("source_version") or fx["version"],
                 "rule_version": rule["version"],
                 "quote_rule_version": obs["rule_version"] if auto else None,
                 "refresh_status": refresh,
@@ -232,13 +233,13 @@ def save(conn, job, rule, result, failed):
     )
     if last:
         return
-    fixing = adopted(conn, today())
+    fixing = effective(conn, today())
     result["fx_at_collection"] = fixing
     currency = (result.get("quote") or {}).get("currency")
     if currency and currency not in ("CNY", "USD"):
         result["cross_at_collection"] = one(
             conn,
-            "SELECT * FROM cross_rate WHERE day=%s AND currency=%s",
+            "SELECT * FROM cross_rate WHERE day<=%s AND currency=%s ORDER BY day DESC LIMIT 1",
             (fixing["day"], currency),
         )
     conn.execute(

@@ -32,6 +32,12 @@ class FX(BaseModel):
     source_day: Date | None = None
     published_at: datetime | None = None
     run_id: UUID | None = None
+    carried_forward: bool = Field(
+        default=False, description="沿用最近汇率时为 true，实际日期见 source_day。"
+    )
+    source_version: int | None = Field(
+        default=None, description="沿用时的原记录版本。编辑当日汇率仍使用 version，首次写入为 0。"
+    )
 
 
 class CrossRate(BaseModel):
@@ -128,6 +134,9 @@ class Reference(BaseModel):
     cross_rate: CrossRate | None
     conversion_status: str | None
     adopted_rate: str | None
+    fx_day: Date | None = Field(
+        default=None, description="换算使用的美元汇率日期。各交叉汇率日期见 cross_rate.day。"
+    )
     fx_version: int
     rule_version: int = Field(description="区域当前的抓取规则版本。")
     quote_rule_version: int | None = Field(
@@ -213,6 +222,9 @@ class Product(BaseModel):
     version: int
     updated: datetime
     platform_price_cny: str | None
+    platform_price_day: Date | None = Field(
+        default=None, description="当前对客价的录入日期。撤销后为空。"
+    )
 
 
 class Card(Product):
@@ -240,6 +252,7 @@ class Catalog(Page[Card]):
 
 class OwnerProduct(Product):
     owner_floor_cny: str | None
+    owner_floor_day: Date | None = Field(default=None, description="当前底价的录入日期，仅货主可见。")
 
 
 class Inventory(Page[OwnerProduct]):

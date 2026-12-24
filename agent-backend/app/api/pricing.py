@@ -6,7 +6,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import Field
 
 from app import contracts as res
-from app.domain.prices import Money, Rate, Region, adopted, current_quotes, regions, require_day
+from app.domain.fx import adopted, effective
+from app.domain.prices import Money, Rate, Region, current_quotes, regions, require_day
 from app.jobs.scheduling import cancel_active
 from app.storage.db import DB, Form, Limit, Offset, Text, Version, check, get, lock, many, one, today
 
@@ -63,7 +64,7 @@ class Rules(Form):
 
 @admin.get("/fx/{day}", response_model=res.FX)
 def fx(day: date, conn: DB):
-    return adopted(conn, day)
+    return effective(conn, day) if day == today() else adopted(conn, day)
 
 
 @admin.put("/fx/{day}", response_model=res.FX)
@@ -203,7 +204,7 @@ def edit_rules(body: Rules, conn: DB):
 @public.get("/v1/products/{sku}/references", response_model=list[res.Reference])
 def references(sku: str, conn: DB, region: Region | None = None):
     get(conn, "SELECT 1 FROM product WHERE active AND sku=%s", (sku,))
-    rows = current_quotes(conn, [sku], adopted(conn, today()))[sku]
+    rows = current_quotes(conn, [sku], effective(conn, today()))[sku]
     if region is not None and not any(r["region"] == region for r in rows):
         raise HTTPException(404, "region_not_found")
     return [r for r in rows if region is None or r["region"] == region]
@@ -212,7 +213,7 @@ def references(sku: str, conn: DB, region: Region | None = None):
 @admin.get("/products/{sku}/references", response_model=list[res.OwnerReference])
 def managed(sku: str, conn: DB):
     get(conn, "SELECT 1 FROM product WHERE sku=%s", (sku,))
-    return current_quotes(conn, [sku], adopted(conn, today()), True)[sku]
+    return current_quotes(conn, [sku], effective(conn, today()), True)[sku]
 
 
 @admin.patch("/products/{sku}/references", response_model=list[res.OwnerReference])

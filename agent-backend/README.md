@@ -48,7 +48,7 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 .\.venv\Scripts\python.exe -m app.jobs.worker
 ```
 
-手动联调时可单独运行 `python -m app.jobs.worker --queue-only`。这个进程只消费已提交的任务，正式采价会关联必要的当日汇率及交叉汇率。它不触发定时扫描，也不更改管理端的定时开关。若另有常规 worker 在运行，该进程仍会按配置调度。
+手动联调时可单独运行 `python -m app.jobs.worker --queue-only`。这个进程消费已提交的任务，在当天已采用美元汇率后按需补查交叉汇率。它不触发定时扫描，也不更改管理端的定时开关。若另有常规 worker 在运行，该进程仍会按配置调度。
 
 | 配置 | 作用 |
 |---|---|
@@ -124,7 +124,8 @@ Pi 可用 `source_check` 追溯一条说法的来源，插件提供原文位置�
 - `GET /admin/collection-health` 返回 `mode`、进程心跳、待处理数、到期目标和采集间隔过长的区域。`scheduled` 表示存在扫描定时任务的进程，`queue_only` 表示只处理已入队任务及必要汇率查询，`offline` 表示没有最近的心跳。
 - `GET /admin/collection-settings` 读取当前设置和版本。`PATCH` 同一路径传 `expected_version`，按需设置 `scheduler_enabled` 或 `token_budget`。关闭扫描不会取消已提交任务。重新开启会处理到期目标并产生模型费用。以 `--queue-only` 显式启动的进程始终只处理队列。保持自动调度能力时使用 `python -m app.jobs.worker`。
 - `GET /admin/agent-usage?day=YYYY-MM-DD` 查看北京时间当天的总量和分 Skill 统计。日期可省略。`task_records_without_meter` 是未计量的任务记录数，`unreported_calls` 是已观察到但缺少用量的模型调用数。没有计量时 `usage=null`。
-- 正式采价时，如果当天还没有采用汇率，待处理报价共享一次美元汇率查询。已有当天汇率时直接使用，只为有效报价中缺少交叉汇率的币种补查。已在运行的当日整表查询优先完成，手工汇率始终保留。预览不会触发汇率补查。
+- 美元汇率只由独立计划和明确的手动请求触发。报价任务保存原币，跨日继续换算。只有定时汇率任务失败才消耗计划的重试次数，重试不跨北京时间零点。当天已采用美元汇率后，按需补查主表缺少的交叉汇率，保留人工锁定值。预览不触发补查。
+- 今日汇率缺失时，读取最近可用记录并返回 `carried_forward=true`、`source_day` 和 `source_version`。此时 `day` 仍是今天，首次写入用 `expected_version=0`。沿用不会创建今日历史或阻止定时采集。参考价用 `fx_day` 和 `cross_rate.day` 分别标明美元与交叉汇率日期。没有任何历史汇率时保留原币金额。
 - `token_budget` 为每批模型用量预算，传 `null` 恢复部署配置。`PI_TOKEN_BUDGET` 可选，作为部署上限。两处均未指定时不设额外 Token 上限。按服务商报告的总量在回合之间停止追加调用，包含缓存量，单个回合可能超过剩余预算。自动续查继承之前的消耗。`PI_MAX_FOLLOWUPS` 控制自动续查次数，默认 1。
 - 采集间隔不超过报价有效期时按到期时间预留刷新时间。`SUPPLY_REFRESH_LEAD_MINUTES` 默认为 `PI_TIMEOUT` 向上换算的分钟数，最多预留有效期的一半。若主动设置的采集间隔长于有效期，仍保留该间隔，在健康接口的 `interval_exceeds_validity` 提示可能的空档。
 - `POST /admin/market-rules` 可传 `{"region":"NEW_MARKET","label":"新增市场","sort":50}` 新增默认停用的区域。现有 `PATCH` 支持名称、排序、规则和启用状态。`DELETE /admin/market-rules/{region}?expected_version=N` 归档并保留历史。通过 `GET /admin/market-rules?include_archived=true` 获取版本，使用 `PATCH` 的 `changes` 将对应区域的 `archived` 改为 false 恢复。新增型号继续使用商品接口。
@@ -181,7 +182,7 @@ Pi 在提交时可用 `final=true` 结束已完成的工具调用，未交齐的
 
 ## 参考价和资讯实操
 
-初次迁移只写入十个可编辑的型号、四个初始分类、四条空区域规则、一个启用的行业搜索来源和企业单文空记录。没有样例库存、报价、汇率、新闻或企业资质。库存跨日保留，底价、对客价和汇率按业务日读取。对客价须显式提供。
+初次迁移只写入十个可编辑的型号、四个初始分类、四条空区域规则、一个启用的行业搜索来源和企业单文空记录。没有样例库存、报价、汇率、新闻或企业资质。库存、底价、对客价跨日保留。底价与对客价分别取最近一次录入值，日期见 `owner_floor_day`（仅货主）和 `platform_price_day`。单独改库存不会更新价格日期。对客价须由货主提供，主动撤销后持续为空，直至重新报价。历史日记录及同日变更保存在 `daily` 和 `audit`。
 
 升级时执行 `python -m app.storage.db` 顺序应用 [全部迁移](migrations)。手动稿使用 `source_id=manual`，每篇生成唯一的 `external_id`，同一稿件重试复用该 ID。仅此类稿件可省略原文链接，读取时 `url` 可为 null。原有地址唯一约束保留。管理表单默认保存下架稿，确认上架后客户才可阅读。参见[接口 32](../docs/frontend-api-guide.md#api-32)。
 

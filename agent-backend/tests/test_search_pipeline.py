@@ -621,7 +621,7 @@ def test_health_checks_use_the_news_fallback_and_not_unrelated_assets(api, monke
     assert res.status_code == 503 and res.json()["detail"] == "missing_default_image"
 
 
-def test_on_demand_only_consumes_submitted_work_and_its_fx_dependency(api, monkeypatch):
+def test_on_demand_keeps_original_until_explicit_fx_lookup(api, monkeypatch):
     enable(api)
     request = {"sku": "l4", "region": "EUROPE"}
 
@@ -637,9 +637,13 @@ def test_on_demand_only_consumes_submitted_work_and_its_fx_dependency(api, monke
         worker.process_on_demand(batch)
         if preview:
             assert worker.claim_batch() == []
-    dependency = worker.claim_batch()
-    assert len(dependency) == 1 and dependency[0]["kind"] == "fx"
-    worker.process_on_demand(dependency)
+    assert not worker.claim_batch()
+    original = ok(api.get("/v1/products/l4/references"))[2]
+    assert (original["original_amount"], original["original_currency"]) == ("100.00", "EUR")
+    ident = ok(api.post("/admin/fx-runs", json={}))["job_id"]
+    requested = worker.claim_batch()
+    assert len(requested) == 1 and str(requested[0]["id"]) == ident
+    worker.process_on_demand(requested)
     assert not worker.claim_batch()
     assert before == ok(api.get("/admin/market-rules"))
     row = ok(api.get("/v1/products/l4/references"))[2]

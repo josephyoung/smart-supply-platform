@@ -112,7 +112,7 @@ def market_context(conn, job, rule, item):
         links.extend(prior["links"])
     previous = list(dict.fromkeys(url for url in links if url))
     currencies = many(
-        conn, "SELECT currency FROM cross_rate WHERE day=%s ORDER BY currency", (today(),)
+        conn, "SELECT DISTINCT currency FROM cross_rate WHERE day<=%s ORDER BY currency", (today(),)
     )
     return {
         "product": item,

@@ -103,14 +103,16 @@ def enqueue(
     backfill_days=None,
     model_revision=1,
     retry_of=None,
+    fx_scheduled=False,
 ):
     args = (kind, target, version, sku, preview, prompt_version, draft)
     row = one(
         conn,
         """INSERT INTO run(kind,target,version,sku,preview,prompt_version,prompt_override,
-        news_backfill_days,model_revision,news_retry_of) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        news_backfill_days,model_revision,news_retry_of,fx_scheduled)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING id""",
-        (*args, backfill_days, model_revision, retry_of),
+        (*args, backfill_days, model_revision, retry_of, fx_scheduled),
     )
     if not row:
         row = get(
@@ -122,6 +124,26 @@ def enqueue(
             (*args, backfill_days, retry_of),
         )
     return row["id"]
+
+
+def main_fx_active(conn, day):
+    return one(
+        conn,
+        """SELECT 1 FROM run WHERE kind='fx' AND NOT preview AND target=%s
+           AND state IN ('queued','running') LIMIT 1""",
+        (day.isoformat(),),
+    )
+
+
+def timer_ready(conn, entry, day):
+    if not entry["enabled"]:
+        return False
+    due = entry["due"]
+    if due.astimezone(fx.BEIJING).date() < day:
+        # A restart before today's publication must not replay yesterday's missed timer.
+        due = fx.at(day, entry["at_local"])
+        conn.execute("UPDATE fx_schedule SET due=%s,misses=0 WHERE id", (due,))
+    return due <= entry["instant"] and not main_fx_active(conn, day)
 
 
 def schedule(
@@ -138,20 +160,21 @@ def schedule(
     lock(conn, "scheduler")
     version = get(conn, "SELECT version FROM agent_prompt WHERE kind=%s", (kind,))["version"]
     if kind == "fx":
-        entry = get(conn, "SELECT *,due<=now() AS ready FROM fx_schedule WHERE id FOR UPDATE")
-        if due_only and not (entry["enabled"] and entry["ready"]):
-            return {"job_id": None, "job_ids": []}
+        entry = get(conn, "SELECT *,now() AS instant FROM fx_schedule WHERE id FOR UPDATE")
         day = today()
+        if due_only and not timer_ready(conn, entry, day):
+            return {"job_id": None, "job_ids": []}
         # Supplemental conversions have their own identity, so they never
         # coalesce with a normal USD/CNY run or move the daily timer.
         currency = (target or "").partition("/")[2]
         key_day = day.isoformat() + ("/" + currency if currency else "")
-        ident = enqueue(conn, kind, key_day, entry["version"], None, preview, version, draft)
+        ident = enqueue(
+            conn, kind, key_day, entry["version"], None, preview, version, draft, fx_scheduled=due_only
+        )
         if due_only:
             conn.execute(
-                """UPDATE fx_schedule SET due=%s,
-                misses=CASE WHEN (due AT TIME ZONE 'Asia/Shanghai')::date < %s THEN 0 ELSE misses END WHERE id""",
-                (fx.at(day + timedelta(days=1), entry["at_local"]), day),
+                "UPDATE fx_schedule SET due=%s WHERE id",
+                (fx.at(day + timedelta(days=1), entry["at_local"]),),
             )
         return {"job_id": ident, "job_ids": [ident]}
     if kind == "market":
@@ -219,31 +242,10 @@ def tick():
 
 
 def ensure_market_rates(conn):
-    """One shared FX lookup for a new collection, independent of the daily timer."""
+    """Fill only missing cross rates after today's actual USD/CNY adoption."""
     lock(conn, "scheduler")
     day = today()
-    # A daily publication can supply several currencies. Wait for an existing lookup
-    # before enqueuing individual currencies, including when the owner locked USD/CNY.
-    if one(
-        conn,
-        """SELECT 1 FROM run WHERE kind='fx' AND NOT preview AND target=%s
-           AND state IN ('queued','running') LIMIT 1""",
-        (day.isoformat(),),
-    ):
+    if not fx.adopted(conn, day)["rate"] or main_fx_active(conn, day):
         return
-    if fx.adopted(conn, day)["rate"]:
-        # Never query the whole table just because a usable rate was entered manually.
-        for currency in fx.missing_currencies(conn, day):
-            schedule(conn, "fx", target=f"{day}/{currency}")
-        return
-    if one(
-        conn,
-        """SELECT 1 FROM run m
-           WHERE m.kind='market' AND NOT m.preview AND m.state IN ('queued','running')
-             AND NOT EXISTS (
-                 SELECT 1 FROM run f WHERE f.kind='fx' AND NOT f.preview AND f.target=%s
-                     AND f.finished >= m.created
-             ) LIMIT 1""",
-        (day.isoformat(),),
-    ):
-        schedule(conn, "fx")
+    for currency in fx.missing_currencies(conn, day):
+        schedule(conn, "fx", target=f"{day}/{currency}")
