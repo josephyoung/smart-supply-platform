@@ -11,11 +11,19 @@ def read(response):
     return response.json()
 
 
-def test_catalogue(api):
+def test_catalogue(api, browser, monkeypatch):
     assert read(api.get("/health/ready"))["status"] == "ready"
     migrate()
     assert len(read(api.get("/v1/services"))["items"]) == 5
-    assert api.get("/admin/products", headers={"Authorization": "Bearer other"}).status_code == 401
+    monkeypatch.setenv("SUPPLY_ADMIN_TOKEN", "owner")
+    with browser() as anonymous:
+        for token in ("other", "owner"):
+            assert (
+                anonymous.get(
+                    "/admin/products", headers={"Authorization": "Bearer " + token}
+                ).status_code
+                == 401
+            )
     assert read(api.get("/v1/products"))["total"] == 10
     p = {
         "sku": "new",

@@ -6,13 +6,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import Field
 
 from app import contracts as res
+from app.auth.dependencies import Current, admin_router
 from app.domain.fx import adopted, effective
 from app.domain.prices import Money, Rate, Region, current_quotes, regions, require_day
 from app.jobs.scheduling import cancel_active
 from app.storage.db import DB, Form, Limit, Offset, Text, Version, check, get, lock, many, one, today
 
 public = APIRouter()
-admin = APIRouter()
+admin = admin_router()
 
 
 class Exchange(Form):
@@ -173,7 +174,12 @@ def archive_region(region: Region, expected_version: Version, conn: DB):
 
 
 @admin.patch("/market-rules", response_model=res.Items[res.Rule])
-def edit_rules(body: Rules, conn: DB):
+def edit_rules(body: Rules, conn: DB, actor: Current):
+    if any(
+        item.model_fields_set & {"enabled", "archived", "interval_minutes", "valid_hours"}
+        for item in body.changes.values()
+    ):
+        actor.require("collection.schedule")
     lock(conn, "scheduler")
     for region, patch in sorted(body.changes.items()):
         old = get(conn, "SELECT * FROM market_rule WHERE region=%s FOR UPDATE", (region,))

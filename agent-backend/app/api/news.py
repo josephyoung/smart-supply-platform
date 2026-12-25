@@ -5,10 +5,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field
 
 from app import contracts as res
+from app.auth.dependencies import Current, admin_router
 from app.domain import media, news
 from app.storage.db import DB, Form, Limit, Offset, Text, Version, check, get, key, lock, many
 
-admin = APIRouter()
+admin = admin_router()
 public = APIRouter()
 
 
@@ -182,15 +183,19 @@ def manage(ident: int, conn: DB):
 
 
 @admin.post("/news", response_model=res.Ingested)
-def ingest(body: news.Story, conn: DB):
+def ingest(body: news.Story, conn: DB, actor: Current):
+    if body.visible:
+        actor.require("news.publish")
     ident, added = news.insert(conn, body)
     return {**manage(ident, conn), "added": added}
 
 
 @admin.patch("/news/{ident}", response_model=res.Editor)
-def edit(ident: int, body: Edit, conn: DB):
+def edit(ident: int, body: Edit, conn: DB, actor: Current):
     lock(conn, "news")
     row = get(conn, "SELECT * FROM article WHERE id=%s FOR UPDATE", (ident,))
+    if row["visible"]:
+        actor.require("news.publish")
     check(row, body.expected_version)
     values = {**row, **body.model_dump(exclude_unset=True)}
     if body.published_at and body.published_on:

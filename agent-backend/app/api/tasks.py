@@ -2,11 +2,12 @@ from datetime import date, time, timedelta
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import HTTPException
 from pydantic import Field, HttpUrl, model_validator
 
 from app import contracts as res
 from app.agents import usage
+from app.auth.dependencies import Current, admin_router
 from app.domain import fx
 from app.domain.prices import Region
 from app.jobs.scheduling import cancel_active, health, schedule
@@ -25,7 +26,7 @@ from app.storage.db import (
     today,
 )
 
-admin = APIRouter()
+admin = admin_router()
 
 
 class Source(Form):
@@ -232,7 +233,9 @@ def create_source(body: Source, conn: DB):
 
 
 @admin.patch("/news-sources/{ident}", response_model=res.Source)
-def update_source(ident: str, body: EditSource, conn: DB):
+def update_source(ident: str, body: EditSource, conn: DB, actor: Current):
+    if body.model_fields_set & {"enabled", "interval_minutes"}:
+        actor.require("collection.schedule")
     old = get(conn, "SELECT * FROM news_source WHERE id=%s FOR UPDATE", (ident,))
     check(old, body.expected_version)
     values = {k: old[k] for k in Source.model_fields}
@@ -252,17 +255,23 @@ def delete_source(ident: str, expected_version: Version, conn: DB):
 
 
 @admin.post("/fx-runs", status_code=202, response_model=res.Submitted)
-def start_fx(body: StartRun, conn: DB):
+def start_fx(body: StartRun, conn: DB, actor: Current):
+    if body.prompt_override:
+        actor.require("collection.prompts")
     return schedule(conn, "fx", preview=body.preview, draft=body.prompt_override)
 
 
 @admin.post("/market-runs", status_code=202, response_model=res.Submitted)
-def start_market(body: MarketRun, conn: DB):
+def start_market(body: MarketRun, conn: DB, actor: Current):
+    if body.prompt_override:
+        actor.require("collection.prompts")
     return schedule(conn, "market", body.region, body.sku, body.preview, draft=body.prompt_override)
 
 
 @admin.post("/news-runs", status_code=202, response_model=res.Submitted)
-def start_news(body: NewsRun, conn: DB):
+def start_news(body: NewsRun, conn: DB, actor: Current):
+    if body.prompt_override:
+        actor.require("collection.prompts")
     return schedule(
         conn,
         "news",
@@ -305,22 +314,37 @@ def run_view(row):
     return {**row, "result": data}
 
 
+def visible_run(row, actor: Current):
+    # The retry path still needs the complete original record for authorization.
+    view = run_view(row)
+    if "collection.prompts" not in actor.permissions:
+        view["prompt_override"] = None
+    if "collection.usage" not in actor.permissions:
+        result = view["result"]
+        while isinstance(result, dict):
+            result.pop("usage", None)
+            result = result.get("prior_attempt")
+    return view
+
+
 @admin.get("/runs", response_model=res.Items[res.Run])
-def runs(conn: DB, offset: Offset = 0, limit: Limit = 50):
+def runs(conn: DB, actor: Current, offset: Offset = 0, limit: Limit = 50):
     rows = many(
         conn, "SELECT * FROM run ORDER BY created DESC,id DESC LIMIT %s OFFSET %s", (limit, offset)
     )
-    return {"items": [run_view(row) for row in rows]}
+    return {"items": [visible_run(row, actor) for row in rows]}
 
 
 @admin.get("/runs/{ident}", response_model=res.Run)
-def status(ident: UUID, conn: DB):
-    return run_view(get(conn, "SELECT * FROM run WHERE id=%s", (ident,)))
+def status(ident: UUID, conn: DB, actor: Current):
+    return visible_run(get(conn, "SELECT * FROM run WHERE id=%s", (ident,)), actor)
 
 
 @admin.post("/runs/{ident}/retry", status_code=202, response_model=res.Submitted)
-def retry(ident: UUID, conn: DB):
-    job = status(ident, conn)
+def retry(ident: UUID, conn: DB, actor: Current):
+    job = run_view(get(conn, "SELECT * FROM run WHERE id=%s", (ident,)))
+    if job["prompt_override"]:
+        actor.require("collection.prompts")
     if job["state"] != "failed" and not (
         job["state"] == "done"
         and (

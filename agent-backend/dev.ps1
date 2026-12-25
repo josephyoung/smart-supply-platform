@@ -29,7 +29,8 @@ foreach ($name in @('agent_supply','agent_supply_test')) {
 }
 $env:SUPPLY_DSN = 'dbname=agent_supply'
 $env:SUPPLY_TEST_DSN = 'dbname=agent_supply_test'
-$tokenFile = Join-Path $state 'admin'
-if (!(Test-Path $tokenFile)) { [IO.File]::WriteAllText($tokenFile,[guid]::NewGuid().ToString('N')) }
-$env:SUPPLY_ADMIN_TOKEN = [IO.File]::ReadAllText($tokenFile).Trim()
+$env:SUPPLY_ENV = 'local'
+if (-not $env:SUPPLY_ADMIN_ORIGINS) {
+  $env:SUPPLY_ADMIN_ORIGINS = 'http://127.0.0.1:5173,http://127.0.0.1:8010'
+}
 $env:PATH = "$Bin;$env:PATH"

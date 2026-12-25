@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from pydantic import Field, ValidationError, field_validator
 
 from app import contracts as res
+from app.auth.dependencies import Current, admin_router
 from app.domain import media
 from app.domain.fx import effective
 from app.domain.prices import Money, current_quotes, money
@@ -29,7 +30,7 @@ from app.storage.db import (
 )
 
 public = APIRouter()
-admin = APIRouter()
+admin = admin_router()
 Count = Annotated[int, Field(ge=0, le=2147483647)]
 HEADER = ["型号", "今日底价", "国内仓库存", "海外仓库存"]
 
@@ -173,7 +174,9 @@ def persist(conn, item, creating):
 
 
 @admin.post("/products", status_code=201, response_model=res.OwnerProduct)
-def create(body: Product, conn: DB):
+def create(body: Product, conn: DB, actor: Current):
+    if body.owner_floor_cny is not None or body.platform_price_cny is not None:
+        actor.require("products.price")
     return persist(conn, body, True)
 
 
@@ -197,7 +200,9 @@ def single(sku: str, conn: DB):
 
 
 @admin.patch("/products/{sku}", response_model=res.OwnerProduct)
-def update(sku: str, body: Edit, conn: DB):
+def update(sku: str, body: Edit, conn: DB, actor: Current):
+    if "owner_floor_cny" in body.model_fields_set:
+        actor.require("products.price")
     row = product(conn, sku, True)
     check(row, body.expected_version)
     data = {k: row[k] for k in Product.model_fields}
@@ -223,8 +228,8 @@ def update(sku: str, body: Edit, conn: DB):
 
 
 @admin.put("/products/{sku}/daily-quote", response_model=res.OwnerProduct)
-def quote(sku: str, body: Quote, conn: DB):
-    return update(sku, Edit(**body.model_dump(exclude_unset=True)), conn)
+def quote(sku: str, body: Quote, conn: DB, actor: Current):
+    return update(sku, Edit(**body.model_dump(exclude_unset=True)), conn, actor)
 
 
 @admin.put("/products/{sku}/platform-price", response_model=res.OwnerProduct)
@@ -393,12 +398,12 @@ def preview_file(file: UploadFile, conn: DB):
 
 
 @admin.post("/quote-imports/{ident}/apply", response_model=res.Applied)
-def apply(ident: UUID, conn: DB):
+def apply(ident: UUID, conn: DB, actor: Current):
     batch = get(conn, "SELECT * FROM import_batch WHERE id=%s FOR UPDATE", (ident,))
     if not batch["applied"]:
         if batch["day"] != today():
             raise HTTPException(409, "preview_expired")
         for change in sorted(batch["changes"], key=lambda c: c["sku"]):
-            quote(change["sku"], Quote(**change["after"]), conn)
+            quote(change["sku"], Quote(**change["after"]), conn, actor)
         conn.execute("UPDATE import_batch SET applied=true WHERE id=%s", (ident,))
     return {"id": ident, "count": len(batch["changes"]), "applied": True}

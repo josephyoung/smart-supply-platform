@@ -5,11 +5,12 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Response, UploadFile
 
 from app import contracts as res
+from app.auth.dependencies import admin_router
 from app.domain import media
 from app.storage.db import DB, Form, Limit, Offset, Text, Version, check, get, many
 
 public = APIRouter()
-admin = APIRouter()
+admin = admin_router()
 Single = Literal["intro", "overview"]
 Group = Literal["credentials", "strengths", "exhibitions"]
 Event = Literal["国内展会", "海外展会", "线上活动"]
