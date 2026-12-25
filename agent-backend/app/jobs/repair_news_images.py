@@ -8,7 +8,7 @@ from itertools import batched
 
 from app.agents import news_images, pi, resources, usage
 from app.domain import media, news
-from app.jobs.news_collection import illustrations
+from app.jobs.news_collection import illustrations, recent_themes
 from app.storage.db import db, get, lock, many, one
 
 
@@ -23,6 +23,8 @@ class StoryImage:
     delivery: str = "final"
     image_note: str | None = None
     theme: str | None = None
+    image_state: news_images.ImageState | None = None
+    image_page_url: str | None = None
 
 
 def targets(conn, generic, include_fallbacks=False):
@@ -46,23 +48,9 @@ def targets(conn, generic, include_fallbacks=False):
     ]
 
 
-def _page(item):
-    # Historical runs retain selected references, not the full publisher HTML.
-    # Retrieve only this stored article and never trust a proposed image URL on its own.
-    url = news_images.absolute(item.url, item.url)
-    if not url:
-        return [], "invalid_url"
-    try:
-        html = resources.fetch(url)
-        return news_images.discover(
-            getattr(html, "url", url), {}, html.decode("utf-8", "replace")
-        ), None
-    except news_images.ERRORS as exc:
-        return [], type(exc).__name__
-
-
 def _repair(rows, generic):
     with db() as conn:
+        catalog = news_images.Catalog(recent_themes=recent_themes(conn))
         controls = get(conn, "SELECT token_budget FROM collection_settings WHERE id")
         usage.inherit({}, controls["token_budget"])
         choices = many(
@@ -90,9 +78,9 @@ def _repair(rows, generic):
         )
         for row in rows
     ]
-    catalog = news_images.Catalog()
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for item, row, (options, issue) in zip(items, rows, pool.map(_page, items), strict=True):
+        pages = pool.map(resources.publication_images, [item.url for item in items])
+        for item, row, (options, issue) in zip(items, rows, pages, strict=True):
             catalog.images[item.url] = options
             if issue:
                 catalog.issues[item.url] = [issue]
@@ -130,6 +118,8 @@ def _repair(rows, generic):
                     else "preserved",
                     "candidates": len(catalog.images[item.url]),
                     "theme": item.theme,
+                    "image_state": item.image_state,
+                    "image_page_url": item.image_page_url,
                     "reason": item.image_note,
                     "issues": catalog.issues.get(item.url, []),
                 }

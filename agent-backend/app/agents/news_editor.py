@@ -8,6 +8,105 @@ from pydantic import AwareDatetime, BaseModel, ValidationError, model_validator
 from . import news_images, pi, source_review
 
 
+class Publication(BaseModel):
+    index: int
+    action: Literal["include", "duplicate", "exclude", "recheck"]
+    duplicate_of: int | None = None
+    reason: str
+
+
+class PublicationReview(BaseModel):
+    decisions: list[Publication]
+
+
+def publication_request(items, pages, context):
+    """A small, independent comparison of the whole delivery, including earlier checkpoints."""
+    candidates = []
+    for index, item in enumerate(items):
+        page = pages.get(item.url, "")
+        candidates.append(
+            {
+                "index": index,
+                "url": item.url,
+                "title": item.title,
+                "publisher": item.source_name,
+                "role": item.source_role,
+                "date": item.published_at or item.published_on,
+                "summary": item.summary,
+                "source_excerpt": source_review.source_text(page)[:900],
+                "evidence": (item.evidence or "")[:450],
+            }
+        )
+    submitted = {item.url for item in items}
+    known = [row for row in context.get("known_articles", []) if row["url"] not in submitted]
+    return {
+        "source": context.get("source"),
+        "instruction": context.get("instruction"),
+        "task_instruction": context.get("task_instruction"),
+        "candidates": candidates,
+        "known": [
+            {
+                "index": i,
+                "title": row["title"],
+                "date": row.get("published_at") or row.get("published_on"),
+            }
+            for i, row in enumerate(known, len(items))
+        ],
+        "response_schema": PublicationReview.model_json_schema(),
+    }, known
+
+
+def check_publication(report, raw, context):
+    """Apply Pi's explicit source and same-event decisions, never classify by title or domain."""
+    if not report.items:
+        return report
+    request, known = publication_request(report.items, raw.pages, context)
+    error = "editorial_decision_missing"
+    choices = {}
+    try:
+        receipt = pi.review(request)
+        if receipt is None:  # No review Skill configured for this session.
+            return report
+        raw.include(receipt)
+        for row in receipt.records("decisions", "index"):
+            try:
+                choice = Publication.model_validate(row, strict=True)
+            except ValidationError:
+                continue
+            if 0 <= choice.index < len(report.items):
+                choices[choice.index] = choice
+    except pi.ResearchError as exc:
+        raw.calls.extend(exc.trace)
+        report.repair_error = error = str(exc)
+
+    references = {i: row["url"] for i, row in enumerate(known, len(report.items))}
+    references.update(
+        {i: report.items[i].url for i, choice in choices.items() if choice.action == "include"}
+    )
+    retained = []
+    for index, item in enumerate(report.items):
+        choice = choices.get(index)
+        detail = {"title": item.title, "url": item.url, "reason": choice.reason if choice else error}
+        if choice:
+            report.publication_review.append({**detail, "action": choice.action})
+            if choice.action == "include":
+                retained.append(item)
+                continue
+            if choice.action == "exclude":
+                report.excluded.append(detail)
+                continue
+            if choice.action == "duplicate":
+                if original := references.get(choice.duplicate_of):
+                    report.duplicate_articles.append({**detail, "duplicate_of": original})
+                    continue
+                detail["reason"] = "missing_duplicate_reference"
+        issue = {"index": index, **detail}
+        report.omitted.append(issue)
+        report.unresolved.append(issue)
+    report.items = retained
+    return report
+
+
 class Decision(BaseModel):
     index: int
     action: Literal["include", "exclude", "recheck"]
@@ -130,6 +229,7 @@ def review(context, report, raw, catalog):
                     options = catalog.images.get(item.url, [])
                     patch["image_urls"] = news_images.selected(options, choice.image_indexes)
                     patch["image_note"] = choice.reason
+                    catalog.editor_checked.add(item.url)
                 # Publication precision is the editor's, even if the draft had a clock time.
                 times = choice.model_dump(mode="json")
                 patch.update(

@@ -33,6 +33,8 @@ class Dispatch(BaseModel):
         max_length=2000,
     )
     image_urls: list[str] = []
+    image_state: news_images.ImageState | None = None
+    image_page_url: str | None = None
     theme: str | None = None
     image_note: str | None = None
     alt: str = "资讯配图"
@@ -75,6 +77,8 @@ class SourcedBulletin(BaseModel):
     more: bool = False
     repair_error: str | None = None
     excluded: list[dict] = []
+    duplicate_articles: list[dict] = []
+    publication_review: list[dict] = []
     resolved: list[Resolution] = []
     continuation: str = ""
     request_followup: bool = False
@@ -252,4 +256,12 @@ def bind(response, context):
 
 
 def collect(context, feed_items=None):
-    return research.collect(SKILL, Bulletin, bind, context, feed_items=feed_items, repair=repair_news)
+    return research.collect(
+        SKILL,
+        Bulletin,
+        bind,
+        context,
+        feed_items=feed_items,
+        repair=repair_news,
+        review=news_editor.check_publication,
+    )

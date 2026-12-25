@@ -93,6 +93,14 @@ def test_news_during_edit_and_classification_change(api, monkeypatch):
     calls = []
 
     def model(skill, context):
+        if skill == "news-images":
+            (candidate,) = context["articles"]
+            assert "not_in_article" in candidate["issues"]
+            assert candidate["image_candidates"] == []
+            return pi.Report(
+                {"decisions": [{"index": 0, "image_indexes": [], "reason": "没有可核实配图"}]}
+            )
+        assert skill == "industry-news"
         if calls:
             ok(
                 api.patch(

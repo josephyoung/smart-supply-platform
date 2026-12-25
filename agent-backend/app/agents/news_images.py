@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from html import unescape
+from typing import Literal
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
@@ -153,7 +154,13 @@ def parse_page(base, html, dates=None):
             yield base, url, "article.image", caption
     except (ValueError, RecursionError):
         pass
-    for tag in page.select("img"):
+    for tag in page.select("a[href]"):
+        href = tag["href"]
+        if (tag.get("type") or "").lower().startswith("image/") or re.search(
+            r"\.(?:jpe?g|png|webp|gif)(?:[?#]|$)", href, re.IGNORECASE
+        ):
+            yield base, href, "attachment", tag.get_text(" ", strip=True) or tag.get("title")
+    for tag in page.select("img,amp-img"):
         if (
             tag.find_parent(["nav", "footer"])
             or tag.get("aria-hidden") == "true"
@@ -223,7 +230,9 @@ def discover(link, feed, text, dates=None):
         add(link, url, "feed", "")
     for url in re.findall(r"!\[[^\]]*\]\(([^\s)]+)", text):
         add(link, url, "markdown", "")
-    if re.search(r"<(?:img|meta|script|time|link|article|main|figure)\b", text, re.IGNORECASE):
+    if re.search(
+        r"<(?:a|amp-img|img|meta|script|time|link|article|main|figure)\b", text, re.IGNORECASE
+    ):
         for row in parse_page(link, text, dates):
             add(*row)
     return list(choices.values())
@@ -236,12 +245,35 @@ class Catalog:
     issues: dict = field(default_factory=dict)
     text_only: set = field(default_factory=set)
     reviewed: set = field(default_factory=set)
+    editor_checked: set = field(default_factory=set)
+    recent_themes: list = field(default_factory=list)
+
+    def extend(self, url, options):
+        """Keep selection indices valid when new page evidence arrives."""
+        current = self.images.setdefault(url, [])
+        seen = {entry["url"] for entry in current}
+        for option in options:
+            if option["url"] not in seen:
+                current.append(option)
+                seen.add(option["url"])
+
+    def attach(self, item, source, pages):
+        """Only Pi can link an alternate edition to this item, and it must have been read."""
+        if not source or source == item.url:
+            return
+        if page := pages.get(source):
+            self.extend(
+                item.url, [{**entry, "page_url": source} for entry in discover(source, {}, page)]
+            )
+        else:
+            self.issues.setdefault(item.url, []).append("image_page_unread")
 
 
 def catalog(items, feed, report):
-    """Bind images to the same feed or page that Pi read. Never re-download the HTML."""
+    """Bind candidate images to receipts. Preserve evidence of incomplete HTML reads."""
     result = Catalog()
     fetched = {url for call in report.calls for url in call.get("read_urls", [])}
+    failed = {url for call in report.calls for url in call.get("failed_urls", [])}
     for item in items:
         entry = feed.get(item.url, {})
         dates = []
@@ -249,8 +281,13 @@ def catalog(items, feed, report):
             dates.append({"field": "feed.published", "value": str(entry["published"])[:120]})
         page = report.pages.get(item.url, "")
         result.images[item.url] = discover(item.url, entry, page, dates)
-        if item.url in fetched and not re.search(r"<(?:html|head|body)\b", page, re.IGNORECASE):
+        result.attach(item, getattr(item, "image_page_url", None), report.pages)
+        if (item.url in fetched or item.url in failed) and not re.search(
+            r"<(?:html|head|body)\b", page, re.IGNORECASE
+        ):
             result.text_only.add(item.url)
+            if item.url in failed:
+                result.issues.setdefault(item.url, []).append("original_page_read_failed")
         result.dates[item.url] = dates
     return result
 
@@ -273,10 +310,15 @@ def selected(options, indexes):
     )
 
 
+ImageState = Literal["selected", "absent", "unverified"]
+
+
 class Choice(BaseModel):
     index: int
     image_indexes: list[int]
     image_urls: list[str] = []
+    image_page_url: str | None = None
+    image_state: ImageState | None = None
     theme: str | None = None
     alt: str | None = None
     reason: str
@@ -301,6 +343,8 @@ def review(items, catalog):
                 "source_name": item.source_name,
                 "summary": item.summary,
                 "previous_theme": item.theme,
+                "previous_note": item.image_note,
+                "previous_state": getattr(item, "image_state", None),
                 "url": item.url,
                 "text_only": item.url in catalog.text_only,
                 "image_candidates": candidates(options),
@@ -313,6 +357,7 @@ def review(items, catalog):
     request = {
         "articles": articles,
         "themes": news_card.themes(),
+        "recent_themes": catalog.recent_themes,
         "response_schema": Review.model_json_schema(),
     }
     try:
@@ -336,11 +381,14 @@ def review(items, catalog):
         options = catalog.images.setdefault(item.url, [])
         approved = selected(options, choice.image_indexes)
         if page := receipt.pages.get(item.url):
-            seen = {opt["url"] for opt in options}
-            options.extend(opt for opt in discover(item.url, {}, page) if opt["url"] not in seen)
+            catalog.extend(item.url, discover(item.url, {}, page))
+        if choice.image_page_url:
+            catalog.attach(item, choice.image_page_url, receipt.pages)
+            item.image_page_url = choice.image_page_url
         # URLs are checked again against this article's receipt before any download.
         item.image_urls = list(dict.fromkeys([*approved, *choice.image_urls]))
         item.image_note = choice.reason
+        item.image_state = choice.image_state or ("selected" if item.image_urls else None)
         if "theme" in choice.model_fields_set:
             item.theme = choice.theme
         item.alt = choice.alt or "原文配图"

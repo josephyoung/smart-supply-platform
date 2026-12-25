@@ -1,0 +1,7 @@
+{
+  "searchProvider": "auto",
+  "fetchRouting": {
+    "providers": ["http", "parallel-mcp", "jina"],
+    "allowRemoteHostedProviders": true
+  }
+}

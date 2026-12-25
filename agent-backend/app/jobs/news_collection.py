@@ -1,6 +1,7 @@
 """Collection mechanics only. Pi selects, verifies and classifies the stories."""
 
 import hashlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -64,6 +65,21 @@ def incremental_window(conn, job, rule, end):
     }
 
 
+def recent_themes(conn):
+    """Give Pi the themes on the current public page, in the same order as the API."""
+    return [
+        {"url": row["url"], "theme": row["cover"].removeprefix("/assets/")}
+        for row in many(
+            conn,
+            """
+            SELECT url,cover,cover_origin FROM article WHERE visible
+            ORDER BY coalesce((published_at AT TIME ZONE 'Asia/Shanghai')::date,published_on)
+            DESC NULLS LAST,published_at DESC NULLS LAST,id LIMIT 15""",
+        )
+        if row["cover_origin"] == "illustration"
+    ]
+
+
 def window(conn, job, rule):
     end = job["started"].astimezone(BJ)
     attempt = job.get("result") or {}
@@ -90,7 +106,7 @@ def window(conn, job, rule):
     known = many(
         conn,
         """SELECT title,url,published_at,published_on FROM article
-        WHERE source_id=%s AND url IS NOT NULL AND
+        WHERE url IS NOT NULL AND (source_id=%s OR visible) AND
         (published_at BETWEEN %s AND %s OR published_on BETWEEN %s AND %s
         OR (published_at IS NULL AND published_on IS NULL AND collected_at >= %s))
         ORDER BY collected_at DESC NULLS LAST,id DESC""",
@@ -106,6 +122,7 @@ def window(conn, job, rule):
     return {
         "window": span,
         "known_articles": Attachment(known),
+        "recent_themes": recent_themes(conn),
         "unresolved": attempt.get("unresolved") or [],
         "continuation": attempt.get("continuation") or "",
         "excluded": attempt.get("excluded") or [],
@@ -209,6 +226,14 @@ def illustrations(job, items, catalog, known, raw):
     def download(item):
         return item.url, list(resources.illustration(item, catalog, cache.setdefault(item.url, {})))
 
+    def complete_page(url):
+        options, issue = resources.publication_images(url)
+        catalog.extend(url, options)
+        if issue:
+            catalog.issues.setdefault(url, []).append(issue)
+        else:
+            catalog.text_only.discard(url)
+
     with ThreadPoolExecutor(max_workers=3) as pool:
         for group in batched(pending, 12):
             if job and not renew(job):
@@ -217,15 +242,40 @@ def illustrations(job, items, catalog, known, raw):
         shared = shared_covers(files)
         for url in shared.intersection(files):
             catalog.issues.setdefault(url, []).append("same_cover_on_different_articles")
+        # A readable transcript does not contain all of a publisher's image metadata.
+        # Reopen only those incomplete receipts, never every article or a search results page.
+        missing = [item for item in pending if not files[item.url]]
+        incomplete = {item.url for item in missing if item.url in catalog.text_only}
+        if job is not None:
+            list(pool.map(complete_page, incomplete))
+        themes = Counter(item.theme for item in missing if item.theme)
+        for item in missing:
+            if item.theme and (
+                themes[item.theme] > 1
+                or any(
+                    prior["theme"] == item.theme and prior["url"] != item.url
+                    for prior in catalog.recent_themes
+                )
+            ):
+                catalog.issues.setdefault(item.url, []).append("repeated_theme")
         unresolved = [
             item
             for item in pending
             if item.url in shared
-            or (job is None and not files[item.url])
             or (
                 not files[item.url]
-                and (item.image_urls or (item.delivery == "final" and not item.image_note))
-                and (catalog.images.get(item.url) or item.url in catalog.text_only)
+                and (
+                    job is None
+                    or item.url in incomplete
+                    or item.image_urls
+                    or catalog.issues.get(item.url)
+                    or item.image_state == "unverified"
+                    or (
+                        catalog.images.get(item.url)
+                        and item.url not in catalog.editor_checked
+                        and item.image_state != "absent"
+                    )
+                )
             )
         ]
         for group in batched(unresolved, 12):
@@ -270,6 +320,8 @@ def investigate(job, context, rule):
         "discovered": duplicates,
         "omitted": [],
         "excluded": [],
+        "duplicate_articles": [],
+        "publication_review": [],
         "resolved": [],
         "continuation": "",
         "unresolved": [],
@@ -286,12 +338,15 @@ def investigate(job, context, rule):
             raise pi.ResearchError("lease_lost", raw.calls)
         local = dict(chunk)
         request = {**context, "feed": local} if local else context
+        if data["items"]:
+            request["known_articles"] = Attachment([*context.get("known_articles", []), *data["items"]])
         try:
             report, receipt = bulletin.collect(request, local)
             if report.items:
                 if not renew(job):
                     raise pi.ResearchError("lease_lost", receipt.calls)
                 catalog = bulletin.prepare_news(request, report, receipt, local)
+                catalog.recent_themes = context.get("recent_themes", [])
                 apply_window(report, context["window"])
         except pi.ResearchError as exc:
             raw.calls.extend(exc.trace)
@@ -339,9 +394,20 @@ def investigate(job, context, rule):
             assets.extend(illustrations(job, report.items, catalog, known, raw))
         batch = report.model_dump(mode="json")
         for item in batch["items"]:
+            item["image_reviewed"] = item["url"] in catalog.reviewed
+            item["image_candidates_count"] = len(catalog.images.get(item["url"], []))
             if issues := catalog.issues.get(item["url"]):
                 item["image_issues"] = issues
-        for k in ("items", "unresolved", "omitted", "excluded", "resolved"):
+        data["duplicates"] += len(batch["duplicate_articles"])
+        for k in (
+            "items",
+            "unresolved",
+            "omitted",
+            "excluded",
+            "resolved",
+            "duplicate_articles",
+            "publication_review",
+        ):
             data[k].extend(batch[k])
     retain_pending(data, context["unresolved"])
     return data, raw, assets, feed
@@ -351,8 +417,8 @@ def retain_pending(data, previous):
     """An unmentioned pending link must survive a partial or empty rescan."""
     accounted = {
         row["url"]
-        for field in ("items", "unresolved", "excluded", "resolved")
-        for row in data[field]
+        for field in ("items", "unresolved", "excluded", "resolved", "duplicate_articles")
+        for row in data.get(field, [])
         if isinstance(row.get("url"), str)
     }
     for row in previous:
@@ -391,7 +457,7 @@ def store_item(conn, job, item, files, feed):
             )
             existing = news.existing(conn, job["target"], external, link.split("#")[0])
         upgrade = bool(
-            existing.get("cover_origin") != "illustration"
+            (existing.get("cover_origin") != "illustration" or item.get("image_reviewed"))
             and item.get("theme")
             and item["theme"] in news_card.themes()
         )
@@ -535,6 +601,8 @@ def continuation_state(job, result, state, context):
     # First delivery was committed before requeuing. Merge receipts, not DB writes.
     for key in ("read_urls", "article_ids"):
         result[key] = list(dict.fromkeys([*prior.get(key, []), *result.get(key, [])]))
+    for key in ("duplicate_articles", "publication_review"):
+        result[key] = [*prior.get(key, []), *result.get(key, [])]
     for key in ("added", "duplicates", "discovered", "recovered", "feed_outside_window"):
         result[key] = result.get(key, 0) + prior.get(key, 0)
     items = {item["url"]: item for item in [*prior["items"], *result["items"]]}

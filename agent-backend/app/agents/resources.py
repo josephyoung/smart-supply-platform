@@ -50,7 +50,14 @@ def fetch(url, max_size=MAX_BYTES):
                 else target.copy_with(host=next((a for a in ips if ":" not in a), ips[0]))
             )
             with client.stream(
-                "GET", endpoint, headers={"Host": host}, extensions={"sni_hostname": host}
+                "GET",
+                endpoint,
+                headers={
+                    "Host": host,
+                    "User-Agent": "SmartSupply/1.0 (public press release reader)",
+                    "Accept": "text/html,application/xhtml+xml,image/*,*/*;q=0.8",
+                },
+                extensions={"sni_hostname": host},
             ) as response:
                 if response.is_redirect and response.headers.get("location"):
                     target = target.join(response.headers["location"])
@@ -65,6 +72,23 @@ def fetch(url, max_size=MAX_BYTES):
                 result.url = str(target)
                 return result
     raise ValueError("too_many_redirects")
+
+
+def publication_images(url):
+    """Read the original markup only for a missing page receipt or a historical repair."""
+    link = news_images.absolute(url, url)
+    if not link:
+        return [], "invalid_url"
+    try:
+        html = fetch(link)
+        if html.startswith(b"%PDF-"):
+            return [], None
+        return news_images.discover(
+            getattr(html, "url", link), {}, html.decode("utf-8", "replace")
+        ), None
+    except news_images.ERRORS as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        return [], f"page_http_{status}" if status else type(exc).__name__
 
 
 def feed(url):
