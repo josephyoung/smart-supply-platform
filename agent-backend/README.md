@@ -1,6 +1,6 @@
 # 智能供应链平台 · 独立后端
 
-前端接入请先阅读[前端接口文档](../docs/frontend-api-guide.md)，包含各页面操作、请求与响应示例、错误处理和联调验收步骤。
+管理后台先阅读[账号与权限对接清单](../docs/frontend-integration/2026-12-25-03029e0.md)和[登录契约](../docs/admin-auth.md)。其他业务可查阅[旧版前端接口文档](../docs/frontend-api-guide.md)，接口以当前 [OpenAPI](openapi.json) 为准。
 
 目录 `agent-backend` 自包含，不加载旧服务的模块、旧库或前端脚本。业务范围按 2026-12 的前台原型(1)、后台原型(1) 和实施指令 C01–C06、A01–A14。接口清单见 [OpenAPI 文件](openapi.json)。启动后可在 [Swagger UI](http://127.0.0.1:8010/docs) 调用，或获取 [实时契约](http://127.0.0.1:8010/openapi.json)。
 
@@ -22,24 +22,61 @@ Pop-Location
 
 . .\dev.ps1
 .\.venv\Scripts\python.exe -m app.storage.db
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010
+# 首次创建。自行选择账号，按提示输入两次密码。已有管理员时跳过这一行。
+.\.venv\Scripts\python.exe -m app.auth.cli create-superuser (Read-Host '管理员账号')
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --no-proxy-headers
 ```
 
-`dev.ps1` 使用本机 PostgreSQL 工具，默认 `E:\python\condaEnv\dano-backend\Library\bin`。其他机器可用 `. .\dev.ps1 -Bin 'C:\Program Files\PostgreSQL\16\bin' -Port 55446`。开发集群只监听本机，数据保存在 `.runtime/data`，主库 `agent_supply`，测试库 `agent_supply_test`。随机生成的本地管理令牌和数据库口令在 `.runtime` 中，禁止提交或打入镜像。迁移可重复执行。
+`dev.ps1` 使用本机 PostgreSQL 工具，默认 `E:\python\condaEnv\dano-backend\Library\bin`。其他机器可用 `. .\dev.ps1 -Bin 'C:\Program Files\PostgreSQL\16\bin' -Port 55446`。开发集群只监听本机，数据保存在 `.runtime/data`，主库为 `agent_supply`。数据库口令保存在本机 `.runtime`，禁止提交或打入镜像。脚本只设置本地 API 来源、数据库等环境，不创建管理员。请在执行迁移前确认目标数据库。仅运行自动化测试时，使用 `SUPPLY_TEST_DSN` 指向专用的本地 `_test` 库，跳过主库迁移和管理员初始化。
 
-另开同目录终端验证接口。`/admin` 全部要求 Bearer，开发令牌由脚本装入环境。生产环境由受信管理网关保管令牌，不写进小程序、网页静态文件或公开仓库。
+在新的本地终端中运行下列命令验证同源会话。请使用受信终端，关闭命令跟踪和会话录制。密码通过交互读取，Cookie 在 PowerShell WebSession 内自动传递。
 
 ```powershell
 . .\dev.ps1
 $base = 'http://127.0.0.1:8010'
-$headers = @{Authorization = "Bearer $env:SUPPLY_ADMIN_TOKEN"}
+$headers = @{'X-Requested-With'='SupplyConsole'; Origin=$base}
 Invoke-RestMethod "$base/health/ready"
 Invoke-RestMethod "$base/v1/products/h100"
-Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
-.\.venv\Scripts\python.exe -m pytest -q --check-routes
-.\.venv\Scripts\ruff.exe check app tests
-.\.venv\Scripts\ruff.exe format --check app tests
+$credential = Get-Credential -Message '输入本机管理账号和密码'
+try {
+  $login = @{username=$credential.UserName; password=$credential.GetNetworkCredential().Password} | ConvertTo-Json -Compress
+  Invoke-RestMethod "$base/session" -Method Post -ContentType 'application/json; charset=utf-8' -Body $login -Headers $headers -SessionVariable consoleSession
+  Invoke-RestMethod "$base/session" -WebSession $consoleSession -Headers $headers
+  Invoke-RestMethod "$base/admin/account" -WebSession $consoleSession -Headers $headers
+  Invoke-RestMethod "$base/admin/market-rules" -WebSession $consoleSession -Headers $headers
+  Invoke-RestMethod "$base/session" -Method Delete -WebSession $consoleSession -Headers $headers
+} finally {
+  Remove-Variable -Name credential,login,consoleSession -ErrorAction SilentlyContinue
+}
+uv run --frozen python -m pytest -q --check-routes
+uv run --frozen ruff check app tests
+uv run --frozen ruff format --check app tests
 ```
+
+## 管理账号与安全运维
+
+`019_admin_access.sql` 在 PostgreSQL 中增加管理员、会话、限频计数、角色、权限、两张关联表和两张审计表。迁移使用现有事务锁，可重复执行。初始化超级管理员、运营人员和只读人员三种角色及 39 个权限。没有预设账号、密码或公开注册。账号区分大小写，首尾空格会去掉。创建和重置时密码长度为 15 到 512 个字符，保留空格。重建同名账号会报告 `username_exists`，不会替换已有密码。
+
+API 使用 `pwdlib[argon2] 0.4.2`、`argon2-cffi 25.1.0` 处理 Argon2id 密码。两者均为 MIT 许可。沿用 FastAPI 及 Starlette 的 Cookie、依赖与响应机制，以及 psycopg 事务。FastAPI Users 的默认邮箱与表单认证不匹配现有用户名 JSON 请求，仅沿用其密码库方案。每个进程最多同时进行两次 64 MiB 哈希运算。登录先在短事务中占用限频名额，再释放数据库连接校验密码，最后核对账号状态及密码版本。登录成功换发随机 Cookie，数据库只存摘要。会话过期时间固定，活动时间每五分钟最多写入一次。
+
+运维命令需在后端目录加载目标库配置后执行。只有受信的主机维护人员可使用数据库凭据。密码输入禁止重定向，命令参数中只填账号名。
+
+```powershell
+uv run --frozen python -m app.auth.cli list-users
+$name = Read-Host '目标账号'
+uv run --frozen python -m app.auth.cli create-superuser $name
+uv run --frozen python -m app.auth.cli reset-password $name
+uv run --frozen python -m app.auth.cli disable-user $name
+uv run --frozen python -m app.auth.cli enable-user $name
+uv run --frozen python -m app.auth.cli revoke-sessions $name
+```
+
+以上为分别使用的命令。忘记密码时使用 `reset-password`，已停用的账号还需单独执行 `enable-user`。重置密码、停用、强制退出都会撤销旧会话，重新启用不会恢复旧会话。最后一个有效超级管理员受保护。需要交接时先创建并验证接任人。
+
+- `uv run --frozen python -m app.auth.cli cleanup-sessions` 清理已过期或撤销的会话及过期限频记录。
+- `uv run --frozen python -m app.auth.cli cleanup-logs` 清理超过保留期的登录和操作日志。执行前核对保留政策并归档。这两个命令可由部署方的维护流程调用，应用不会自行改变任何采集计划。
+- 角色分配与权限变更在下一次请求生效。操作者不能授予自己没有的权限。管理员入口不接受长期 Bearer。`/session` 和 `/admin/*` 要求 `X-Requested-With: SupplyConsole`，写请求还需要配置中允许的精确 Origin。生产环境须使用 HTTPS。
+- 故障定位可结合 `X-Request-ID` 和管理端操作日志。401 检查 Cookie、到期和账号启用状态。403 检查 Origin、请求头和账号权限。409 刷新版本并核对角色关联。429 等待 `Retry-After`。503 检查数据库与迁移。数据库不可用时审计也可能无法落库，查看该请求的服务日志。
 
 需要网络采集时在另一终端执行。常驻 worker 会运行到期任务，调用真实模型和联网工具。若只验证一个手动入队的任务，在命令末尾加 `--once`，只领取队列中最早的一个任务，不运行定时调度。停止 API 和 worker 分别使用 Ctrl+C，重启重跑相应命令。停库前先停止使用它的服务，然后在已加载开发环境的终端执行 `pg_ctl.exe -D .runtime\data stop -m fast -w`。再次加载脚本会按需启动数据库。
 
@@ -53,7 +90,15 @@ Invoke-RestMethod "$base/admin/market-rules" -Headers $headers
 | 配置 | 作用 |
 |---|---|
 | `SUPPLY_DSN` | 必填，psycopg 的 PostgreSQL 连接串，例如 `dbname=agent_supply host=127.0.0.1 user=supply`，密码通过受保护环境或 pgpass 提供 |
-| `SUPPLY_ADMIN_TOKEN` | API 管理鉴权，缺失时拒绝所有管理访问。不要给客户渠道 |
+| `SUPPLY_ENV` | 仅 `local` 允许回环地址 HTTP。其他环境强制 Secure Cookie |
+| `SUPPLY_ADMIN_ORIGINS` | API 必填。以逗号分隔的浏览器来源，含协议与非默认端口，不含路径或结尾斜杠。开发脚本默认列入本机 5173 和 8010 |
+| `SUPPLY_TRUSTED_PROXIES` | 可选，受信的直接代理 IP 或 CIDR，逗号分隔。默认忽略转发 IP。Uvicorn 使用 `--no-proxy-headers`，由本应用按可信跳点解析 |
+| `SUPPLY_COOKIE_NAME` | 默认 HTTPS 为 `__Host-supply`，本地 HTTP 为 `supply-local`，生产名需以 `__Host-` 开头 |
+| `SUPPLY_COOKIE_SECURE`、`SUPPLY_COOKIE_SAMESITE` | 正式默认 `true`、`strict`。仅本地允许 `false`。SameSite 支持 `strict` 和 `lax`。始终启用 HttpOnly 和 Path=/，不设置 Domain |
+| `SUPPLY_SESSION_SECONDS` | 登录有效秒数，默认 28800，不滑动续期 |
+| `SUPPLY_LOGIN_WINDOW_SECONDS` | 登录尝试窗口，默认 60 秒 |
+| `SUPPLY_LOGIN_ACCOUNT_LIMIT`、`SUPPLY_LOGIN_IP_LIMIT` | 默认每窗口按账号 10 次、IP 60 次，含校验中的尝试，计数跨进程共享 |
+| `SUPPLY_AUDIT_RETENTION_DAYS` | 清理命令保留的日志天数，默认 180 |
 | `SUPPLY_TEST_DSN` | 仅测试需要，库名必须以 `_test` 结尾，需建 schema 权限。每个测试独立建库内命名空间并清理 |
 | `PI_MODEL`、`PI_BASE_URL`、`PI_API_KEY` | worker 的模型配置三项一组。也支持整组 `MODEL`、`BASE_URL`、`API_KEY`。优先从进程环境与本目录 .env 读取。两组均未设置时才从上一级 .env 读取后一组，不混用不同配置的地址和密钥 |
 | `PI_API` | 默认 `openai-completions`，需和模型服务兼容并支持工具调用 |
@@ -202,7 +247,17 @@ Pi 在提交时可用 `final=true` 结束已完成的工具调用，未交齐的
 
 目标 CentOS，4 核、16 GB、10 Mb。建议 PostgreSQL 16 或更新版本，业务角色拥有专用数据库和 schema 的迁移权限。按系统安装的实例名启动 PostgreSQL 并用 `pg_isready` 检查。Linux 使用独立 supply 用户，在 `/opt/agent-backend` 放置完整项目含 .pi、assets、migrations 和两份锁文件。不要复制本机 .runtime、.venv、node_modules 和密钥。用该用户执行 `uv sync --frozen --no-dev` 与 `(cd pi-runtime && npm ci --ignore-scripts)`，确保系统服务 PATH 内有 node。
 
-提供 [API 服务](deploy/supply-api.service) 和 [worker 服务](deploy/supply-worker@.service) 模板。`/etc/supply/api.env` 写 SUPPLY_DSN、SUPPLY_ADMIN_TOKEN；`/etc/supply/worker.env` 写同一 SUPPLY_DSN 和完整模型环境。由部署者对两个文件限制读权限。用 HTTPS 网关代理 8010，按管理身份限制 /admin 的访问。建议先运行一个 worker，确认模型额度和延迟后可再启动第二个实例。以下为管理员命令，部署前按机器路径调整。
+提供 [API 服务](deploy/supply-api.service)、[worker 服务](deploy/supply-worker@.service)和 [Nginx 登录代理示例](deploy/console-nginx.conf.example)。`/etc/supply/api.env` 配置 `SUPPLY_DSN`、`SUPPLY_ENV`、`SUPPLY_ADMIN_ORIGINS` 和受信代理地址。`/etc/supply/worker.env` 只需原有数据库和模型配置。分别限制文件读取权限。数据库迁移与 worker 不加载 API 登录配置。
+
+### 从旧认证切换
+
+1. 备份数据库、API 版本、配置及网关。确认业务停写窗口并验证恢复演练结果。先在隔离库核对升级。
+2. 安装备份好的新版本依赖，使用目标环境变量执行 `uv run --frozen python -m app.storage.db`，核对 `019_admin_access.sql` 已登记。交互式创建首个超级管理员。旧模拟账号和令牌不会自动转成真实管理员。
+3. 先将新 API 绑定到私有监听地址，检查 `/health/ready`。停用旧认证包装进程和 `SUPPLY_MOCK_AUTH`，撤下固定管理令牌。切换代理，让会话与业务由同一 API 处理。保留 Cookie、Set-Cookie 和真实 Origin，去掉外部 Authorization。只在可信反向代理处覆盖客户端 IP。共享路径须删除原 `proxy_cookie_path` 改写。
+4. 切换前核对 `nginx -t`，验证匿名管理请求为 401、登录为 204、账号查询及页面读取成功、退出后重放旧会话为 401。测试普通账号的权限不足为 403。再按原部署方式恢复业务。不要为验证认证额外启动采集任务。
+5. 回退时先关闭管理写入口，保留现场和新数据。应用故障优先切到已验证的兼容版本，新增认证表可保留。旧版本只有固定令牌时继续关闭外部管理入口，禁止将旧模拟登录服务当作生产保护。确需数据库回退，在独立库恢复备份、核对新产生的业务数据并完成补录方案后切换连接。若恢复认证库，先撤销备份时仍有效的会话，再开放入口。不要直接删除原库或手改 migration 记录。
+
+以下为部署主机上的服务维护命令，按需执行。
 
 ```bash
 install -m 0644 deploy/supply-api.service deploy/supply-worker@.service /etc/systemd/system/

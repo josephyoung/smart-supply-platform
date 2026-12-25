@@ -1,68 +1,80 @@
-# 管理后台登录鉴权对接说明
+# 管理后台登录与权限
 
-**状态**　管理端页面和开发 mock 已完成。下文是待实现的后端契约。当前 [FastAPI 入口](../agent-backend/app/main.py) 仍只校验管理 Bearer 令牌，尚无 `/session` 路由。后端完成并联调通过后才能按此方案上线。
+**2026-12-25 后端提交 `03029e0`。** 货主 Web 的正式登录、账号、角色、会话与审计接口已在 `agent-backend` 实现。全新部署时由运维在服务端创建首个管理员并设置密码。无内置账号、默认口令及公开注册接口。H5、小程序、公开媒体、静态资源和健康检查仍可匿名访问。
 
-## 交付边界
+- 前端开发及逐接口权限见[管理后台接入清单](frontend-integration/2026-12-25-03029e0.md)。完整请求和响应模型见 [OpenAPI](../agent-backend/openapi.json)。
+- 安装、迁移、账号恢复、清理、运维和回退见[后端手册](../agent-backend/README.md)。代理示例见 [Nginx 配置](../agent-backend/deploy/console-nginx.conf.example)。
+- 现有登录页可复用。权限菜单、无权限页面、系统管理、改密和自动化网关仍待前端接入。本地验证没有切换共享测试站。
 
-- 货主 Web 使用账号密码登录，支持刷新保持会话、查看当前账号、退出和过期重登。不涉及注册、找回密码或验证码。客户 H5、小程序及公开接口继续匿名访问。
-- `agent-backend` 负责校验密码、签发和撤销会话、识别当前管理员、鉴权所有管理请求。PostgreSQL 保存管理员和会话。浏览器只通过同源 Cookie 携带会话。
-- [登录页](../frontend/admin/src/Login.tsx) 和 [管理请求](../frontend/admin/src/api.ts) 已按下表调用。[生产 Nginx](../frontend/deploy/locations.conf) 将 `/session` 和 `/admin/*` 转发给同一个 FastAPI 上游，保留 Cookie、Set-Cookie、查询串和请求体，去掉外部 Authorization。无需 Node.js 会话进程或额外的验签上游。
+## 一次登录如何生效
 
-## HTTP 契约
+管理端与 API 经同一来源访问。浏览器自动处理 HttpOnly Cookie，前端发送 `X-Requested-With: SupplyConsole`、`credentials: same-origin`。登录及所有写入需由浏览器提供在 `SUPPLY_ADMIN_ORIGINS` 中登记的 Origin。带 Origin 的读取也会核对。会话及管理响应使用 `Cache-Control: no-store`，故障定位可记录 `X-Request-ID`。
 
-路径从站点根目录开始，页面入口为 `/console/`。管理请求均携带 `X-Requested-With: SupplyConsole` 和 `credentials: same-origin`。认证错误直接返回 HTTP 状态码和 JSON，不重定向到登录页。会话与管理响应设置 `Cache-Control: no-store`。
+| 请求 | 成功 | 失败及处理 |
+| --- | --- | --- |
+| `GET /session` | 200，返回 `username` | 401 显示登录页，服务异常可重试 |
+| `POST /session` | 204，空响应，签发新 Cookie | 401 凭据无效，422 格式错误，429 按 `Retry-After` 秒数等待 |
+| `GET /admin/account` | 200，账号、启用角色、有效权限及时间 | 无业务权限也可读取本人信息 |
+| `PUT /admin/account/password` | 204，撤销本人全部会话并清 Cookie | 原密码错误返回 422，成功后重新登录 |
+| `DELETE /session` | 204，撤销本设备会话，清 Cookie，允许重复退出 | 网络故障需提示退出未确认 |
+| `/admin/*` | 已有业务字段和分页保持兼容 | 401 会话无效，403 来源或权限不符，503 暂停写入并检查服务 |
 
-| 操作 | 请求 | 成功响应 | 失败处理 |
-| --- | --- | --- | --- |
-| 检查会话 | `GET /session`，无请求体 | `200` 和 `{"username":"admin"}`，username 为非空字符串 | 无会话、失效或已撤销返回 `401`，页面显示登录表单。其他错误显示重试 |
-| 登录 | `POST /session`，JSON 如下 | `204`，无响应体，用 Set-Cookie 签发新会话 | 账号或密码错误统一 `401`，限频 `429`，服务不可用 `503` |
-| 退出 | `DELETE /session`，无请求体 | 撤销当前会话并清除 Cookie，返回空 `204` | 已过期或缺失仍返回 `204`，允许重复调用 |
-| 管理业务 | 现有 `/admin/*`，含读取、写入、文件上传和带请求体的 DELETE | 业务响应结构不变 | 缺少有效会话返回 `401`，已登录但无权限或来源校验失败返回 `403` |
+登录使用 JSON 字段 `username` 和 `password`。用户名去除首尾空白，1–128 个字符，区分大小写。密码保留空格及 Unicode，登录时为 1–512 个字符，创建和修改时为 15–512 个字符。账号不存在、错误密码或停用对外统一为 `401 invalid_credentials`。
 
-登录使用 `Content-Type: application/json`。以下值仅演示字段格式。
+默认在 60 秒窗口按账号、来源 IP 分别限制 10、60 次未清除的尝试。登录前在 PostgreSQL 短事务中预占名额，释放连接后执行密码校验。成功时再次检查账号启用状态和原哈希，清除此账号截至该次的尝试并记录登录。失败或限频日志独立提交，避免随请求异常丢失。
 
-```json
-{"username":"admin","password":"<输入的密码>"}
-```
+HTTPS 默认签发 `__Host-supply`，启用 Secure、HttpOnly、SameSite=Strict、Path=/，不设 Domain。仅显式 `SUPPLY_ENV=local` 的本机 HTTP 使用 `supply-local`。服务端只保存随机令牌的摘要，并以独立 UUID 管理会话。默认固定 8 小时有效，最后活动时间最多每 5 分钟更新一次。不同设备独立，同浏览器重新登录换发会话。服务重启及多进程共享依靠同一个数据库。
 
-账号去除首尾空白后非空，最多 128 个字符。密码保留原值，非空且最多 512 个字符。缺字段、类型错误、超长等返回 `422`。错误响应沿用 `{"detail":"invalid_credentials"}` 形式，建议使用下列错误码。前端按 HTTP 状态处理。
+## 授权和审计
 
-| HTTP | detail |
+- [会话验证](../agent-backend/app/auth/sessions.py)查询有效期、撤销时间、账号状态及启用角色的权限并集。同一请求共用身份。修改授权后，下一次请求读取新权限。停用账号、重置密码或修改本人密码会撤销全部会话。
+- [路由策略](../agent-backend/app/auth/permissions.py)对每个方法和路径声明所需权限。[统一路由](../agent-backend/app/auth/dependencies.py)拒绝未授权操作。底价、已发布资讯、计划开关、临时提示词和角色分配另按实际字段校验。采集任务列表和详情分别按提示词、用量权限返回这些信息。
+- [账号操作](../agent-backend/app/auth/accounts.py)与 [CLI](../agent-backend/app/auth/cli.py)共享数据库规则。角色和账号变更使用事务锁，避免并发操作停用最后一个超级管理员。任何内置角色均不能删除，超级管理员角色本身不可编辑。普通管理员不能授予自己没有的权限，也不能通过停用角色或重置更高权限账号的密码绕过授权。
+- [操作审计](../agent-backend/app/auth/audit.py)使用接口动作、路径模板、目标标识和结果等字段。管理写入与成功审计同事务，拒绝及失败在回滚后独立记录。正常 GET 不写操作日志。登录、失败、限频和有效会话退出记录在登录日志中。数据库不可用期间日志也可能无法写入，需结合服务端错误记录。未保存请求正文、密码、Cookie、文件内容或完整资讯。
+- [019 迁移](../agent-backend/migrations/019_admin_access.sql)只新增账号体系和权限数据。`cleanup-sessions` 清理失效会话及过期尝试，`cleanup-logs` 默认保留近 180 天日志。部署方按自身保留政策安排调用，本次没有创建计划任务。
+
+## 技术选型和依据
+
+现有系统使用 Python 3.12、同步 psycopg、用户名 JSON 登录和 SQL 迁移。核对过 [FastAPI Users 15.0.5](https://pypi.org/project/fastapi-users/15.0.5/)（MIT）及其[包依赖](https://github.com/fastapi-users/fastapi-users/blob/master/pyproject.toml)。声明的 Python ≥3.10、FastAPI ≥0.65.2 下限与本项目相容。该项目已进入[维护期](https://fastapi-users.github.io/fastapi-users/latest/)。其 CookieTransport 与 DatabaseStrategy 提供会话生命周期参考。直接使用 UserManager 及默认认证路由还需适配邮箱模型、表单和数据库接口。
+
+本项目采用其 [PasswordHelper](https://github.com/fastapi-users/fastapi-users/blob/master/fastapi_users/password.py) 与 [FastAPI 官方模板](https://github.com/fastapi/full-stack-fastapi-template/blob/master/backend/app/core/security.py)所使用的密码库方案。保留本项目用户名、Cookie 和同步事务，未安装 FastAPI Users 整包，未引入额外数据库框架或认证服务。
+
+| 已安装组件 | 许可证 | 项目用途 |
+| --- | --- | --- |
+| [pwdlib 0.4.2](https://pypi.org/project/pwdlib/0.4.2/) 和 [argon2-cffi 25.1.0](https://pypi.org/project/argon2-cffi/25.1.0/) | MIT | Argon2id 哈希、验证及参数升级 |
+| FastAPI 0.168.1、Pydantic 2.14.4 | MIT | 依赖注入、请求校验和 OpenAPI |
+| Starlette 1.10.0、Uvicorn 0.57.0 | BSD-3-Clause | Cookie、请求上下文和 ASGI 服务 |
+| psycopg 3.3.10 | LGPL-3.0-only | PostgreSQL 会话、权限与审计事务 |
+
+新增的间接依赖为 argon2-cffi-bindings 26.2.0（MIT）、cffi 2.1.1（MIT-0）及 pycparser 3.12（BSD-3-Clause）。实际版本以[锁文件](../agent-backend/uv.lock)和安装包许可文件为准。认证和授权全过程不调用模型。
+
+设计核对过 OWASP 的[认证](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)、[密码存储](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)、[会话管理](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)、[权限校验](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)、[防跨站请求](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)和[日志](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)指南。部署时按 [MDN Cookie 前缀说明](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)保留 `__Host-` 的根路径及安全属性。
+
+## 切换前检查
+
+1. 备份并在隔离库验证升级到 019，创建实名管理员，配置 HTTPS Origin 及可信反向代理。验证业务库与 API 版本一致。
+2. 停用旧模拟登录和令牌注入。共享站将 `/supply/console/api/` 映射到正式 API 的 `/`，保留 Cookie 与 Set-Cookie。不要改写 Cookie 路径。不要让外部访问内部监听端口。
+3. 验证登录、刷新、退出、停用、重置密码、撤权、审计及异常提示。用仅拥有资讯权限的账号检查登录恢复和菜单。若切换失败，先关闭管理入口，按运维手册回退，避免重新暴露固定令牌入口。
+
+## 本地验收记录
+
+2026-12-25，基线 `5670508` 的本地工作区。使用 Python 3.12.12 和回环地址上的独立 PostgreSQL 16.14 测试库，逐例创建、清理临时 schema。执行 `uv run --frozen python -m pytest -q --check-routes`，全量 214 项通过，0 失败，0 错误，0 跳过，用时 555.96 秒。Starlette 测试客户端有 1 项 httpx 弃用提示。
+
+| 本地验证范围 | 结果 |
 | --- | --- |
-| 401 | 登录失败用 `invalid_credentials`，会话无效用 `admin_required` |
-| 403 | `forbidden` |
-| 422 | `invalid_request` 或现有 FastAPI 字段校验错误数组 |
-| 429 | `too_many_attempts`，建议附 Retry-After |
-| 503 | `database_unavailable` 或 `service_unavailable` |
+| 登录、权限、账号、会话与日志 | 24 项通过，含[新增的 7 项交叉场景](../agent-backend/tests/test_auth_integration.py) |
+| 基础业务 API、边界和契约 | 20 项通过 |
+| 商品、报价连续性 | 13 项通过 |
+| 资讯采集、配图和发布 | 50 项通过 |
+| 智能体、任务、检索和离线运行时 | 107 项通过 |
 
-页面首次打开先查会话，通过后再查服务状态和业务数据。登录成功后刷新原 URL，保留 `#products`、`#rates`、`#news` 或 `#company`。业务返回 401 时页面卸载管理内容并要求重新登录，未保存的编辑会丢失，不自动重放写操作。503 暂停写入，用户可重新检查。
+全部 101 个 OpenAPI 操作有成功调用，84 个管理操作均验证匿名拒绝，82 个含业务权限的操作均验证无权拒绝。另两个操作仅处理本人资料与密码。核对了现有 14 个匿名操作和 91 个原数据模型。接口覆盖数按方法与路径统计，不能等同于每一种输入组合。
 
-## 后端实现建议
+- 并发提交同一角色版本时一份成功，另一份返回 409，审计结果分别记录。真实密码验证结束后、创建会话前执行停用或密码重置，旧登录返回 401。批量导入分别缺失导入、写入或报价权限时均拒绝，原价格和库存不变。
+- 除自动化用例外，在隔离库核对新库并发迁移及两个独立进程同时从 018 升级。019 只登记一次，10 条商品数据一致，初始化 3 个角色、39 项权限和 69 条角色授权，未预设账号。并发创建同名管理员仅成功一次。已在实际交互终端核对 8 个运维子命令及密码输入不回显。
 
-1. **数据库迁移**　新增管理员表，包含主键、唯一账号、密码哈希、启用状态和时间戳。密码用成熟密码库按 Argon2id 等口令哈希算法保存。通过受控初始化命令创建首个管理员，提供重置密码方式，避免将明文密码、默认账号凭据写入迁移或日志。
-2. **会话**　新增会话表，保存随机会话标识的摘要、管理员外键、创建时间、到期时间及撤销状态。对摘要建立唯一索引，支持按用户撤销和清理过期记录。建议有效期沿用 mock 的 8 小时，后端逐次校验到期时间和账号状态。登录时换发标识，退出时立即撤销，禁用账号或重置密码时撤销该账号全部会话。不同进程及服务重启后应共享数据库状态。
-3. **Cookie**　生产 HTTPS 建议使用 `Set-Cookie: __Host-supply=<随机值>; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict`，不设 Domain。退出时以相同名称、路径和属性设置 `Max-Age=0`。本地 HTTP 使用单独名称。前端不读 Cookie 值，不接收长期令牌。
-4. **路由依赖**　将会话路由注册在管理业务鉴权依赖之外。在现有 `authorize` 位置统一解析会话并提供当前管理员身份。覆盖所有已注册的管理模块和媒体写接口。浏览器链路不依赖 `SUPPLY_ADMIN_TOKEN`。调整原 Bearer 机制时同步核对现有自动化、命令行和内部调用方，避免让旧令牌绕过 Web 登录。
-5. **请求防护**　后端校验管理请求的自定义头，核对写请求的 Origin 与部署允许的站点，拒绝跨站请求。反向代理头仅信任已配置的代理。限制失败登录频率，避免区分账号不存在与密码错误。mock 的每分钟 10 次失败仅供演示，正式限频策略由后端确定。
-6. **交付物**　提供数据库迁移、初始化和运维说明、接口测试，更新 `agent-backend/openapi.json` 的三个会话操作与管理鉴权声明。前端在 `frontend/` 执行 `npm run generate` 和 `npm run check:contract` 同步类型。
+另有 18 项 Node 离线工具测试通过。Ruff 检查、70 个 Python 文件格式检查、依赖和锁文件检查通过。将新 OpenAPI 在内存中生成 TypeScript 类型，管理端、客户侧及测试工程均无类型诊断。未写入前端文件，未运行真实模型采集。
 
-## 测试服务器部署
+共享路径下用 Edge 和管理端源码的内存构建验证错误密码、正确登录、刷新、现有五个栏目、12 个管理读取接口、退出及访问失效。经 HTTPS 检查真实 API 进程重启后会话仍可用，另行验证两种角色、跨源拒绝、文件上传、带正文的 DELETE、失效会话和审计查询。未开发的系统管理页面及前端多角色交互仍需前端联调。
 
-按[测试站部署手册](../frontend/deploy/test/README.md)单独构建测试包。服务端仅在 `SUPPLY_ENV=test` 和 `SUPPLY_MOCK_AUTH=true` 同时满足时启用，使用独立环境文件配置测试账号、密码、站点 HTTPS 源和测试库。共享站点可使用 `/supply/console/`，浏览器接口统一加 `/supply/console/api` 前缀，代理去掉该前缀后仍遵循上面的契约。开发机的 Vite 开关不会启动服务器 mock。
-
-## 本地 mock 与切换
-
-[开发 mock](../frontend/mocks/admin_auth.py) 在单个 Python 进程中加载现有 FastAPI，仅模拟会话并在进程内适配原 Bearer 依赖。业务请求仍操作 `SUPPLY_DSN` 指向的数据库，请使用独立开发库。mock 会话只存内存，重启即失效。mock 不随 Web 产物发布。
-
-1. 按[后端手册](../agent-backend/README.md)安装依赖，配置开发库 `SUPPLY_DSN` 并执行迁移。在同一终端环境设置临时 `SUPPLY_MOCK_USERNAME`、`SUPPLY_MOCK_PASSWORD`，从仓库根目录运行 `agent-backend/.venv/bin/python frontend/mocks/admin_auth.py`。Windows 使用 `agent-backend\\.venv\\Scripts\\python.exe`。服务仅监听 `127.0.0.1:8012`。
-2. 在 `frontend/.env.local` 设置 `SUPPLY_MOCK_AUTH=true`，从 `frontend/` 启动 `npm run dev:admin`。打开 [管理后台](http://127.0.0.1:5173/console/)。管理端的会话、业务和健康检查均发往 8012。客户开发服务器仍使用 `SUPPLY_API`。
-3. 后端实现后，启动正常 FastAPI，关闭 mock，把 `SUPPLY_MOCK_AUTH` 改为 `false` 或删除，设置 `SUPPLY_API=http://127.0.0.1:8010` 并重启 Vite。前端不会在接口失败时自动回退到 mock。生产只部署静态资源、Nginx 和实际 API。
-
-## 联调验收
-
-- [ ] 无 Cookie 时直接请求管理列表或写入均返回 401。公开行情、资讯、媒体和健康检查正常。
-- [ ] 错误密码返回 401 且不签发 Cookie。正确登录返回 204，刷新后显示真实账号和原栏目，另一独立浏览器仍未登录。
-- [ ] 通过同源代理验证管理读取、JSON 写入、上传和带请求体的 DELETE。跨站写入、缺少自定义头返回 403。
-- [ ] 退出后旧 Cookie 失效，重复退出成功。会话自然过期、账号禁用和密码重置后旧会话均不可用。
-- [ ] 正式服务重启和多进程间会话有效性一致。模拟数据库不可用时返回 503，前端可重试。
-- [ ] 关闭 mock 后在真实服务复测以上流程。现有 `node tests/login.mjs` 和 `tests/gateway.py` 使用临时上游，只覆盖前端与代理契约。
+本地另用 [Nginx 官方 Windows 发行包](https://nginx.org/en/download.html) 1.30.9 和临时证书验证代理示例。校验发行签名和 `nginx -t` 均通过。Edge 在 `127.0.0.1` 的 HTTPS 回环服务上经 `/supply/console/api/` 登录，刷新后共享前缀和直接路径都能查询本人及商品，退出后两条路径均返回 401。验证了安全 Cookie 的名称、属性、根路径、清除和 no-store。代理、证书与临时数据库 schema 均已清理。尚未操作远端，实际域名、证书链、系统服务及线上代理配置仍需另行验收。
