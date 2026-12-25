@@ -675,6 +675,16 @@ details summary {
   flex: 1;
   min-width: 0;
 }
+@media (min-width: 761px) {
+  .toolbar .search,
+  .models .modelSelect {
+    max-width: 280px;
+  }
+  .runFilters .ant-input-affix-wrapper {
+    max-width: 240px;
+    margin-left: auto;
+  }
+}
 .centerPage .ant-table-cell {
   overflow-wrap: anywhere;
 }
