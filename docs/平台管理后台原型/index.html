@@ -177,6 +177,10 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
 #source-rows td:not(.actions),#plan-rows td:not(.actions),#run-rows td:not(.actions){white-space:normal;overflow-wrap:anywhere}
 #collection select{width:auto}
 #collection .filters{display:flex;gap:8px;flex-wrap:wrap}
+@media(min-width:761px){
+  #product-search,.model-picker{max-width:280px}
+  #run-search{max-width:240px;margin-left:auto}
+}
 @media(max-width:680px){
   .toolbar.news-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #sort-published{justify-self:start}
