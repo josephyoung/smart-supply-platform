@@ -188,6 +188,43 @@ dialog.markdown-dialog{width:min(1060px,calc(100% - 24px))}
   #collection .filters{width:100%;gap:5px}
   #collection .filters .button{flex:1;padding-inline:6px}
 }
+.runStatus{display:inline-flex;justify-self:start;align-items:center;gap:6px;white-space:nowrap;font-size:12px;background:var(--hover);color:var(--muted)}
+.runStatus::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.runStatus {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 550;
+  line-height: 18px;
+  vertical-align: middle;
+}
+.runStatus[data-tone='success'] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.runStatus[data-tone='running'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.runStatus[data-tone='queued'] {
+  color: #61439b;
+  background: #f2edfc;
+}
+.runStatus[data-tone='warning'] {
+  color: #8c5006;
+  background: #fff3da;
+}
+.runStatus[data-tone='missing'] {
+  color: #475972;
+  background: #edf2f8;
+}
+.runStatus[data-tone='error'] {
+  color: var(--danger);
+  background: #ffebee;
+}
+.runStatus[data-tone='neutral']::before {
+  background: transparent;
+  border: 1px solid currentColor;
+}
 </style>
 </head>
 <body>
