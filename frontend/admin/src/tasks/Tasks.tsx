@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, App, Form, Radio, Select, Input, InputNumber, Tag } from 'antd'
+import { Alert, App, Form, Radio, Select, Input, InputNumber } from 'antd'
 import { beijing, publicationText, today } from '../../../shared/format'
 import { consoleApi as api } from '../api'
 import ActionButton from '../ActionButton'
@@ -12,13 +12,25 @@ import { resultText, status, reason } from './results'
 import { available, kinds, matchPlan, requestScope, type Plan, type Filter } from './plans'
 import { KindFilter } from './Controls'
 
-const statusColor: Record<string, string> = {
+const statusTone: Record<string, string> = {
   已完成: 'success',
-  失败: 'error',
+  执行中: 'running',
+  排队中: 'queued',
   部分完成: 'warning',
   待复核: 'warning',
-  排队中: 'processing',
-  执行中: 'processing',
+  未取得汇率: 'missing',
+  未找到新价: 'missing',
+  失败: 'error',
+  已取消: 'neutral',
+}
+
+function RunStatus({ row }: { row: Run }) {
+  const label = status(row)
+  return (
+    <span className="status runStatus" data-tone={statusTone[label]}>
+      {label}
+    </span>
+  )
 }
 
 function RunNotice({ runs, only, toggle }: { runs: Runs; only: boolean; toggle: () => void }) {
@@ -188,7 +200,7 @@ export function Tasks({
           { title: '提交时间（北京）', render: (r) => beijing(r.created) },
           {
             title: '状态',
-            render: (r) => <Tag color={statusColor[status(r)]}>{status(r)}</Tag>,
+            render: (r) => <RunStatus row={r} />,
           },
           { title: '结果摘要', render: resultText },
           {
@@ -242,9 +254,10 @@ function RunDetails({ row, target, close }: { row: Run; target: string; close: (
     <Dialog title={target + ' · ' + (row.preview ? '预览' : '正式采集')} close={close} width={760}>
       <div className="stack">
         <div>
-          <b>
-            {status(row)}　{resultText(row)}
-          </b>
+          <div className="tools">
+            <RunStatus row={row} />
+            <b>{resultText(row)}</b>
+          </div>
           <div className="quiet">
             任务 ID　{row.id} {row.model_revision != null && ' · 型号 v' + row.model_revision}{' '}
             {row.prompt_version != null && ' · 指令 v' + row.prompt_version}{' '}

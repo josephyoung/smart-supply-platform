@@ -153,6 +153,22 @@ $('schedule-toggle').onclick = () => {
     { label: '确认' + action },
   )
 }
+const statusTone = {
+  已完成: 'success',
+  执行中: 'running',
+  排队中: 'queued',
+  部分完成: 'warning',
+  待复核: 'warning',
+  未取得汇率: 'missing',
+  未找到新价: 'missing',
+  失败: 'error',
+  已取消: 'neutral',
+}
+function runStatus(label) {
+  const badge = make('span', label, 'runStatus')
+  badge.dataset.tone = statusTone[label] || 'neutral'
+  return badge
+}
 function renderRuns(reset = false) {
   const query = $('run-search').value.trim().toLowerCase()
   const status = $('run-status').value
@@ -166,14 +182,15 @@ function renderRuns(reset = false) {
       row([
         [run.name],
         [run.time],
-        [run.status],
+        [runStatus(run.status)],
         [
           button(
             '详情',
             () =>
               openDialog('任务详情', [
                 make('p', run.kind + ' · ' + run.name),
-                make('p', run.time + ' · ' + run.status),
+                make('p', run.time),
+                runStatus(run.status),
               ]),
             'link-button',
           ),

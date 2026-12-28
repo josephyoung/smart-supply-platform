@@ -586,6 +586,41 @@ main {
   }
 }
 
+.runStatus {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 550;
+  line-height: 18px;
+  vertical-align: middle;
+}
+.runStatus[data-tone='success'] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.runStatus[data-tone='running'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.runStatus[data-tone='queued'] {
+  color: #61439b;
+  background: #f2edfc;
+}
+.runStatus[data-tone='warning'] {
+  color: #8c5006;
+  background: #fff3da;
+}
+.runStatus[data-tone='missing'] {
+  color: #475972;
+  background: #edf2f8;
+}
+.runStatus[data-tone='error'] {
+  color: var(--danger);
+  background: #ffebee;
+}
+.runStatus[data-tone='neutral']::before {
+  background: transparent;
+  border: 1px solid currentColor;
+}
 .runNotice {
   padding: 5px 16px;
   background: var(--accent-soft);
